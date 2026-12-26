@@ -1,4 +1,4 @@
-"""Polish held-out typing set, made exactly as android/benchmark/typing/synthetic_sets.py makes
+"""Polish held-out typing set, made exactly as benchmark/typing/synthetic_sets.py makes
 German, Bokmål, French and Italian's: held-out Tatoeba sentences (CC BY 2.0 FR, or CC0 where
 released so), each tap sampled from the measured per-key offset and per-row spread in the
 English benchmark's input.json meta, 2% of spaces missed, a space tap landing on a letter typed

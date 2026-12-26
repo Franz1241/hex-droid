@@ -1,7 +1,7 @@
 package local.hex.bench;
 
-import ly.anoma.hex.keyboard.KeyboardLetters;
-import ly.anoma.hex.typing.*;
+import com.hex.droid.typing.*;
+import com.hex.droid.keyboard.KeyboardLetters;
 import java.io.*;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
@@ -9,27 +9,32 @@ import java.util.zip.GZIPInputStream;
 /** Replays swipe_paths.py's paths through the keyboard's swipe reader (SwipeReader: SwipeDecoder with English's
  * contractions, never-suggest, then the rare-name ranking) on the host JVM or, with app_process, against the
  * installed APK. Never built into Hex.
- *   SwipeReplay MODEL.hextm LANG PATHS.tsv.gz [WORDS.tsv] [--outside LIST]
+ *   SwipeReplay MODEL.hextm LANG PATHS.tsv.gz [WORDS.tsv] [--outside LIST] [--reference]
  * Prints top-1/3/4 of the decoder's readings and of the keyboard's ranking, by frequency and length as the iPhone
  * replay does, and the time per swipe. WORDS.tsv gets each word's first four readings, the keyboard's then the decoder's.
  * LIST (one lowercase word per line) holds words an earlier model lacked: they are swiped whether or not this model
  * has them and scored on their own, apart from the rest, so a model that adds them is measured on both. */
 public final class SwipeReplay {
     public static void main(String[] args) throws Exception {
+        boolean reference = false;
         Set<String> listed = new HashSet<>();
         List<String> positional = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--outside")) {
                 for (String w : java.nio.file.Files.readAllLines(new File(args[++i]).toPath(), java.nio.charset.StandardCharsets.UTF_8))
                     if (!w.isEmpty() && !w.startsWith("#")) listed.add(w);
-            } else positional.add(args[i]);
+            } else if (args[i].equals("--reference")) reference = true;
+            else positional.add(args[i]);
         }
         args = positional.toArray(new String[0]);
         String lang = args[1];
         TypingModel model = TypingModel.Companion.file(new File(args[0]), lang);
         SwipeReader reader = new SwipeReader(new SpatialDecoder(model));
         reader.prepare(false);
-        KeyGrid grid = canonical(lang);
+        ReplayGeometry layout = new ReplayGeometry(lang);
+        KeyGrid grid = reference ? canonical(lang) : layout.grid;
+        double left = reference ? 0 : layout.left, top = reference ? 0 : layout.top;
+        double stepX = reference ? 1 : layout.stepX, stepY = reference ? 1 : layout.stepY;
         // Frequency ranks by unigram cost, as the iPhone bench buckets them.
         Integer[] order = new Integer[model.getWords()];
         for (int i = 0; i < order.length; i++) order[i] = i;
@@ -37,7 +42,7 @@ public final class SwipeReplay {
         int[] rank = new int[order.length];
         for (int r = 0; r < order.length; r++) rank[order[r]] = r;
         Set<String> extra = new HashSet<>();
-        if (lang.equals("en")) for (String c : SwipeReader.Companion.getContractions()) extra.add(c.toLowerCase(Locale.ROOT));
+        if (model.speaks("en")) for (String c : SwipeReader.Companion.getContractions()) extra.add(c.toLowerCase(Locale.ROOT));
 
         PrintWriter words = args.length > 3 ? new PrintWriter(new OutputStreamWriter(new FileOutputStream(args[3]), "UTF-8")) : null;
         List<long[]> rows = new ArrayList<>(); // swiped words: rank, length, decoder hit (1/3/4), keyboard hit (1/3/4), listed
@@ -50,6 +55,8 @@ public final class SwipeReplay {
             List<String> lines = new ArrayList<>();
             while ((line = in.readLine()) != null) if (!line.startsWith("#")) lines.add(line);
             for (int pass = 0; pass < 2; pass++) {
+                String sentence = "";
+                StringBuilder before = new StringBuilder();
                 for (int li = 0; li < (pass == 0 ? Math.min(200, lines.size()) : lines.size()); li++) {
                     String[] f = lines.get(li).split("\t", -1);
                     String word = f[2], previous = f[3].isEmpty() ? null : f[3];
@@ -61,10 +68,18 @@ public final class SwipeReplay {
                     int n = Math.min(pts.length, xs.length);
                     for (int i = 0; i < n; i++) {
                         String[] p = pts[i].split(",");
-                        xs[i] = Double.parseDouble(p[0]); ys[i] = Double.parseDouble(p[1]); ts[i] = Double.parseDouble(p[2]);
+                        // Paths are in pitches from the letter grid's top left, excluding its inset.
+                        xs[i] = left + Double.parseDouble(p[0]) * stepX;
+                        ys[i] = top + Double.parseDouble(p[1]) * stepY;
+                        ts[i] = Double.parseDouble(p[2]);
                     }
+                    // The Automatic model also reads the sentence so far, as the keyboard does (LanguageLean).
+                    if (!f[0].equals(sentence)) { sentence = f[0]; before.setLength(0); }
+                    if (previous != null && !before.toString().endsWith(" " + previous + " ")) before.append(' ').append(previous).append(' ');
+                    LanguageLean lean = model.lean(before.toString());
+                    before.append(' ').append(word).append(' ');
                     long start = System.nanoTime();
-                    SwipeDecoder.Reading reading = reader.decode(xs, ys, ts, n, grid, previous, 8);
+                    SwipeDecoder.Reading reading = reader.decode(xs, ys, ts, n, grid, previous, 8, lean);
                     List<String> ranked = reader.ranked(reading.getCandidates());
                     long spent = System.nanoTime() - start;
                     if (pass == 0) continue;

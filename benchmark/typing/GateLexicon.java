@@ -2,9 +2,9 @@ package local.hex.bench;
 
 import java.io.File;
 import java.util.*;
-import ly.anoma.hex.keyboard.KeyboardLetters;
-import ly.anoma.hex.keyboard.LetterFeedback;
-import ly.anoma.hex.typing.TypingModel;
+import com.hex.droid.keyboard.KeyboardLetters;
+import com.hex.droid.keyboard.LetterFeedback;
+import com.hex.droid.typing.TypingModel;
 
 /** Export the production model vocabulary and its hold-only letters on the actual layout. */
 public final class GateLexicon {
@@ -21,6 +21,7 @@ public final class GateLexicon {
             }
         }
         System.out.println(String.join(" ", holds));
-        for (int i = 0; i < model.getWords(); i++) System.out.println(model.text(i));
+        // The Automatic model's words of the languages its code names; every word of any other.
+        for (int i = 0; i < model.getWords(); i++) if (model.writes(i)) System.out.println(model.text(i));
     }
 }

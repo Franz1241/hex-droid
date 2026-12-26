@@ -1,0 +1,75 @@
+# Language, preceding text (already in the field), tapped word, expected on space.
+# Empty context starts the field. The keep rows must stay byte-for-byte as typed.
+en		Screenjhot	Screenshot
+en		Jcreenshot	Screenshot
+en		teh	the
+en		recieve	receive
+en		tonigt	tonight
+en		messsage	message
+en		downloxd	download
+en		autocorreqt	autocorrect
+en		podcaqt	podcast
+en		impoqtaqt	important
+en		Screenhsot	Screenshot
+en		autocorect	autocorrect
+en		emkji	emoji
+es		qracias	gracias
+es		gracjas	gracias
+es		trabjao	trabajo
+es		graciass	gracias
+es		tambien	también
+es		tambqen	también
+es		españjl	español
+es		teléfqno	teléfono
+es		videollqmada	videollamada
+es		comunicqciqn	comunicación
+es		mañna	mañana
+es		mesnaje	mensaje
+es		videollamda	videollamada
+pt	obrigado pela	atenqao	atenção
+pt	um	coraqao	coração
+pt	preciso de	inforqação	informação
+pt	uma	ligaçqo	ligação
+pt		minhha	minha
+pt	muito	obrigdao	obrigado
+pt	uma	menssagem	mensagem
+pt	uma	ligacão	ligação
+fr		Bonjqur	Bonjour
+fr	merci	beauqoup	beaucoup
+fr	je parle	françqis	français
+fr	mon	téléphqne	téléphone
+fr	le	garqon	garçon
+fr		Bonjuor	Bonjour
+fr	mon	téléphne	téléphone
+fr		aujourdhui	aujourd'hui
+it		Buongiorqo	Buongiorno
+it	la	tastiqra	tastiera
+it	una	videochiqmata	videochiamata
+it		universiqà	università
+it	non so	perche	perché
+it		Grzaie	Grazie
+it	un	messagio	messaggio
+it	una	videochiamta	videochiamata
+mix	necesito un	screeqshot	screenshot
+mix	please send the	documeqto	documento
+keep		the	the
+keep		té	té
+keep		si	si
+keep		el	el
+keep		esta	esta
+keep		mas	mas
+keep		Mary	Mary
+keep		Madrid	Madrid
+keep		jaja	jaja
+keep		porfa	porfa
+keep		finde	finde
+keep		adn	adn
+keep		reunion	reunion
+keep		come	come
+keep		emoji	emoji
+keep		podcast	podcast
+keep		wifi	wifi
+keep		WhatsApp	WhatsApp
+keep		mantenedla	mantenedla
+keep		exiliarme	exiliarme
+keep		cepillas	cepillas

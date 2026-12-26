@@ -10,9 +10,17 @@ import subprocess
 import tempfile
 import time
 
+import multilingual_set
+
 HERE = Path(__file__).resolve().parent
 ANDROID = HERE.parents[1]
 MODELS = ANDROID / 'app/src/main/assets/typing'
+# The Automatic model has no held-out set of its own: for each of these choices of languages it is replayed on each one's
+# and on two spliced together (multilingual_set.py). The first two are the main ones, held to the same thresholds as a
+# layout of their own; the others are guests, whose numbers are reported and whose critical cases must pass.
+AUTOMATIC = 'auto'
+CHOICES = (('en', 'es'), ('en', 'es', 'pt', 'fr'), ('en', 'es', 'pt', 'fr', 'it'))
+ROWS = {'fr': multilingual_set.FRENCH_ROWS}
 
 
 def config(name):
@@ -206,13 +214,62 @@ def adaptive(lang, model, rows, cases, gate_input, gate_output, tmp, command):
     return report
 
 
-def score(lang, mapping, cases, limits, tmp, command):
+def held_out(lang):
     with gzip.open(HERE / 'held-out' / (lang + '.tsv.gz'), 'rt', encoding='utf-8') as f:
-        rows = [line.rstrip('\n').split('\t') for line in f]
+        return [line.rstrip('\n').split('\t') for line in f]
+
+
+def automatic_sets(languages):
+    """[(name, its rows, whether it is a guest's)] for the Automatic model with [languages]."""
+    sets = {l: held_out(l) if l == 'es' else [multilingual_set.on_spanish_keys(row, ROWS.get(l, multilingual_set.ENGLISH_ROWS))
+                                              for row in held_out(l)] for l in languages}
+    out = [('en', sets['en'], False), ('es', sets['es'], False), ('mix', multilingual_set.code_switched(sets['en'], sets['es']), False)]
+    for guest in languages[2:]:
+        out += [(guest, sets[guest], True), ('mix-' + guest, multilingual_set.with_guest(sets['en'], sets['es'], sets[guest]), True)]
+    return out
+
+
+def automatic_config(languages, maps, cases):
+    """The accents these languages write and the critical cases for them, from the Automatic layout's own."""
+    header = (MODELS / (AUTOMATIC + '.langs')).open('rb').readline().decode('utf-8').rstrip('\n')
+    letters = dict(field.split(' ', 1) for field in header.split('\t'))
+    written = set().union(*(letters[l] for l in languages))
+    return ({c: key for c, key in maps[AUTOMATIC].items() if c in written},
+            [case[:3] for case in cases[AUTOMATIC] if len(case) < 4 or set(case[3]) <= set(languages)])
+
+
+def lexicons(languages, command):
+    """Each language's own words: its model's and its validity list's."""
+    out = {}
+    for lang in languages:
+        _, *words = subprocess.check_output(command + ['local.hex.bench.GateLexicon', MODELS / (lang + '.hextm'), lang],
+                                            encoding='utf-8').splitlines()
+        out[lang] = (set(words), set(words).union(line.split('\t')[0].rstrip('\n') for line in
+                                                  (MODELS / (lang + '.valid')).open(encoding='utf-8')))
+    return out
+
+
+def wrong_language(refs, outputs, own):
+    """Correctly typed words that came out as a word of another language, one that hasn't the word typed: (typed, became)."""
+    out = []
+    for ref, got in zip(refs, outputs):
+        hyp = got.lower().split()
+        for w, p in zip(ref, align(ref, hyp)[1]):
+            if p is None or hyp[p] == w:
+                continue
+            theirs = [lang for lang, (_, known) in own.items() if hyp[p] in known]
+            if any(hyp[p] in own[lang][0] for lang in theirs) and any(w in known for _, known in own.values()) \
+                    and not any(w in own[lang][0] for lang in theirs):
+                out.append((w, hyp[p]))
+    return out
+
+
+def score(lang, mapping, cases, limits, tmp, command, rows=None, guest=False):
+    rows = rows or held_out(lang)
     if len(rows) != 2000 or len(cases) < 2:
         raise ValueError(f'{lang}: missing held-out sentences or critical cases')
     refs = [text.lower().split() for _, _, text, _, _ in rows]
-    model = MODELS / (lang + '.hextm')
+    model = MODELS / (lang.split(':')[0] + '.hextm')
     holds, *vocabulary = subprocess.check_output(command + ['local.hex.bench.GateLexicon', model, lang],
                                                  encoding='utf-8').splitlines()
     actual = dict(pair.split(':') for pair in holds.split())
@@ -222,8 +279,15 @@ def score(lang, mapping, cases, limits, tmp, command):
     if actual != holds:
         raise ValueError(f'{lang}: accent-keys.json disagrees with KeyboardLetters/LetterFeedback: {actual}')
     scored = set(vocabulary)
-    with (MODELS / (lang+'.valid')).open(encoding='utf-8') as valid:
-        lexicon = scored.union(line.split('\t')[0].rstrip('\n') for line in valid)
+    with (MODELS / (lang.split(':')[0]+'.valid')).open(encoding='utf-8') as valid:
+        listed = [line.rstrip('\n').split('\t') for line in valid]
+    if ':' in lang:
+        # The Automatic model's list says which languages each spelling is from, a letter each in the file's order.
+        order = [field.split(' ')[0] for field in
+                 (MODELS / (AUTOMATIC + '.langs')).open('rb').readline().decode('utf-8').split('\t')]
+        tags = {chr(ord('a') + order.index(l)) for l in lang.split(':')[1].split(',')}
+        listed = [row for row in listed if tags & set(row[1])]
+    lexicon = scored.union(row[0] for row in listed)
     table = str.maketrans(substitutes)
     shifted = str.maketrans({**substitutes, **{('ẞ' if c == 'ß' else c.upper()): sub.upper()
                                                 for c, sub in substitutes.items()}})
@@ -293,6 +357,8 @@ def score(lang, mapping, cases, limits, tmp, command):
     change_rate = 100 * changed / total
     restore_rate = restoration['unambiguous']['percent']
     failed = []
+    if guest:
+        limits = dict(limits, min_error_reduction_percent=0, max_correct_changed_percent=100, min_accents_restored_percent=0)
     if reduction < limits['min_error_reduction_percent']:
         failed.append('error reduction')
     if change_rate > limits['max_correct_changed_percent']:
@@ -314,30 +380,56 @@ def score(lang, mapping, cases, limits, tmp, command):
                 critical_cases=critical, failed=failed, passed=not failed, _input=path, _output=output)
 
 
+def host_command(tmp, classpath=None, reference=False):
+    """Compile the replay against the working build, or a saved build for a controlled comparison."""
+    if not classpath:
+        cp = tmp / 'classpath'
+        subprocess.run([ANDROID/'gradlew', '-q', '-I', HERE/'gate-classpath.gradle', ':app:typingGateClasspath',
+                        '-x', 'prepareSpeechModel', '-PgateClasspath='+str(cp)], cwd=ANDROID, check=True)
+        classpath = cp.read_text()
+    jdk = Path(os.environ['JAVA_HOME']) / 'bin' if 'JAVA_HOME' in os.environ else Path('')
+    subprocess.run([jdk/'javac', '-encoding', 'UTF-8', '-cp', classpath, '-d', tmp, HERE/'Replay.java',
+                    HERE/'ReplayGeometry.java', HERE/'GateLexicon.java'], check=True)
+    return [jdk/'java', '-Xmx768m', '-Dfile.encoding=UTF-8', '-Dhex.reference='+str(reference), '-cp', str(tmp)+os.pathsep+classpath]
+
+
 def main():
     maps, cases, limits = map(config, ['accent-keys.json', 'critical-cases.json', 'thresholds.json'])
     languages = sorted(p.stem for p in MODELS.glob('*.hextm') if (HERE/'held-out'/(p.stem+'.tsv.gz')).is_file())
     # A language may be configured before Android has its model (Polish: iOS's typing-gate.py).
+    languages += [AUTOMATIC] if (MODELS / (AUTOMATIC + '.hextm')).is_file() else []
     if not set(languages) <= set(maps) & set(cases):
         raise ValueError('Model/set coverage does not match the configured gate languages')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('language', nargs='?', default='all', choices=['all'] + languages)
     parser.add_argument('--output', type=Path, default=ANDROID/'build/typing-quality.json')
+    parser.add_argument('--classpath', help='reuse a saved typingGateClasspath instead of compiling the app')
     parser.add_argument('--adaptive', action='store_true', help='also check Labs › Keyboard › Adaptive touch (adaptive())')
+    parser.add_argument('--reference', action='store_true', help='use the original recorded key grid for comparison')
     args = parser.parse_args()
     start = time.monotonic()
     results = []
     with tempfile.TemporaryDirectory() as scratch:
         tmp = Path(scratch)
-        cp = tmp / 'classpath'
-        subprocess.run([ANDROID/'gradlew', '-q', '-I', HERE/'gate-classpath.gradle', ':app:typingGateClasspath',
-                        '-x', 'prepareSpeechModel', '-PgateClasspath='+str(cp)], cwd=ANDROID, check=True)
-        jdk = Path(os.environ['JAVA_HOME']) / 'bin' if 'JAVA_HOME' in os.environ else Path('')
-        subprocess.run([jdk/'javac', '-encoding', 'UTF-8', '-cp', cp.read_text(), '-d', tmp, HERE/'Replay.java', HERE/'GateLexicon.java'], check=True)
-        command = [jdk/'java', '-Xmx768m', '-Dfile.encoding=UTF-8', '-cp', str(tmp)+os.pathsep+cp.read_text()]
-        print('Lang   Noisy WER  Reduction   Changed  Unambig.  Ambig.  Harm   Critical  Gate', flush=True)
+        command = host_command(tmp, args.classpath, args.reference)
+        print('Lang    Noisy WER  Reduction   Changed  Unambig.  Ambig.  Harm   Critical  Gate', flush=True)
+        runs = []
         for lang in languages if args.language == 'all' else [args.language]:
-            r = score(lang, maps[lang], cases[lang], limits, tmp, command)
+            if lang != AUTOMATIC:
+                runs.append((lang, lang, None, False, maps[lang], cases[lang]))
+                continue
+            own = lexicons(CHOICES[-1], command)
+            for choice in CHOICES:
+                code = AUTOMATIC + ':' + ','.join(choice)
+                runs += [(code, f'{code}/{name}', rows, guest, *automatic_config(choice, maps, cases))
+                         for name, rows, guest in automatic_sets(choice)]
+        for lang, name, rows, guest, mapping, critical in runs:
+            r = score(lang, mapping, critical, limits, tmp, command, rows, guest)
+            if rows:
+                refs = [row[2].lower().split() for row in rows]
+                chosen = {l: own[l] for l in lang.split(':')[1].split(',')}
+                wrong = wrong_language(refs, r['_output'][len(rows):2*len(rows)], chosen)
+                r.update(language=name, wrong_language=tally(len(wrong), r['reference_words']), wrong_language_words=wrong)
             gate_input, gate_output = r.pop('_input'), r.pop('_output')
             results.append(r)
             def rate(metric):
@@ -348,10 +440,11 @@ def main():
             ambiguous = rate(r['accent_restoration']['ambiguous'])
             harm = rate(r['ambiguous_harm'])
             hits = sum(c['passed'] for c in r['critical_cases'])
-            print(f"{lang:4} {r['noisy_wer_percent']:9.2f}% {r['error_reduction_percent']:9.2f}%"
+            print(f"{name:7} {r['noisy_wer_percent']:6.2f}% {r['error_reduction_percent']:9.2f}%"
                   f" {r['correct_changed_percent']:8.2f}% {unambiguous:>8} {ambiguous:>7} {harm:>6} {hits:5}/{len(r['critical_cases'])}"
-                  f"   {'PASS' if r['passed'] else 'FAIL'}", flush=True)
-            if args.adaptive:
+                  f"   {'FAIL' if not r['passed'] else 'guest' if guest else 'PASS'}"
+                  + (f"   wrong language {r['wrong_language']['count']}" if rows else ''), flush=True)
+            if args.adaptive and not rows:
                 with gzip.open(HERE / 'held-out' / (lang + '.tsv.gz'), 'rt', encoding='utf-8') as f:
                     rows = [line.rstrip('\n').split('\t') for line in f]
                 a = r['adaptive'] = adaptive(lang, MODELS / (lang + '.hextm'), rows, cases[lang], gate_input, gate_output,

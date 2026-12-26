@@ -18,21 +18,23 @@ sentence, position (0-based), word, previous (the true word before; empty at a s
 and the points as space-separated x,y,t (pitches, seconds). With --words, sentence is the word's
 index in the list and position the repeat.
 Usage: python3 swipe_paths.py LANG OUT.tsv.gz [--noise typical|neat|sloppy|none] [--rate 120]
-       [--flow F] [--hesitate H] [--limit N] [--seed S] [--words a,b,c --repeats N]"""
+       [--flow F] [--hesitate H] [--keys LAYOUT] [--limit N] [--seed S] [--words a,b,c --repeats N]"""
 import argparse, gzip, math, os, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MASK = (1 << 64) - 1
 GOLDEN = 0x9E3779B97F4A7C15
 
-# Letter rows, as android/app/src/main/java/ly/anoma/hex/keyboard/KeyboardLetters.kt draws them.
+# Letter rows, as app/src/main/java/com/hex/droid/keyboard/KeyboardLetters.kt draws them.
 # French's apostrophe key ends row 2: a key, but not a letter.
 ROWS = {"en": ["qwertyuiop", "asdfghjkl", "zxcvbnm"], "it": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
         "pt": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
-        "es": ["qwertyuiop", "asdfghjklñ", "zxcvbnm"], "nb": ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"],
+        "es": ["qwertyuiop", "asdfghjklñ", "zxcvbnm"], "auto": ["qwertyuiop", "asdfghjklñ", "zxcvbnm"],
+        "nb": ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"],
         "de": ["qwertzuiopü", "asdfghjklöä", "yxcvbnm"], "fr": ["azertyuiop", "qsdfghjklm", "wxcvbn'"]}
 # Added to seed * 7919 for the sentence loop (en and es as the Swift bench has them).
-SEED_OFFSET = {"en": 0, "es": 17, "de": 29, "nb": 31, "fr": 37, "it": 41, "pt": 43}
+SEED_OFFSET = {"en": 0, "es": 17, "de": 29, "nb": 31, "fr": 37, "it": 41, "pt": 43,
+               "mix": 47, "mix-pt": 53, "mix-fr": 59, "mix-it": 61}
 # Letters with neither a key nor a base letter's key, swiped as these keys.
 SPELLED = {"ß": "s", "œ": "oe", "æ": "ae"}
 
@@ -282,21 +284,37 @@ def points_text(layout, points, stamps):
     return " ".join(f"{min(max(x, 0), layout.columns):.5f},{y:.5f},{t:.5f}" for (x, y), t in zip(points, stamps))
 
 
+def held_out(lang):
+    """The held-out sentences of a language, or those that change language (mix, mix-pt…) as quality-gate.py types them."""
+    def rows(l):
+        with gzip.open(os.path.join(HERE, "held-out", f"{l}.tsv.gz"), "rt", encoding="utf-8") as src:
+            return [line.rstrip("\n").split("\t") for line in src]
+    if not lang.startswith("mix"):
+        return [row[2].lower() for row in rows(lang)]
+    import multilingual_set as sets
+    keys = {"es": None, "fr": sets.FRENCH_ROWS}
+    def moved(l):
+        return rows(l) if l == "es" else [sets.on_spanish_keys(row, keys.get(l) or sets.ENGLISH_ROWS) for row in rows(l)]
+    mixed = sets.code_switched(moved("en"), moved("es")) if lang == "mix" else sets.with_guest(moved("en"), moved("es"), moved(lang[4:]))
+    return [row[2].lower() for row in mixed]
+
+
 def main():
     ap = argparse.ArgumentParser(description="Synthetic swipe paths for the held-out sentences.")
-    ap.add_argument("lang", choices=sorted(ROWS))
+    ap.add_argument("lang", choices=sorted(SEED_OFFSET))
     ap.add_argument("out")
     ap.add_argument("--noise", choices=sorted(NOISE), default="typical")
     ap.add_argument("--rate", type=float, default=120.0)
     ap.add_argument("--flow", type=float, default=0.0)
     ap.add_argument("--hesitate", type=float, default=0.0)
+    ap.add_argument("--keys", choices=sorted(ROWS), help="swipe LANG's sentences on another layout's keys (auto: Spanish's)")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--words", help="comma-separated words, each swiped --repeats times (for checks)")
     ap.add_argument("--repeats", type=int, default=8)
     a = ap.parse_args()
     noise = {**NOISE[a.noise], "rate": a.rate, "flow": a.flow, "hesitate": a.hesitate}
-    layout = Layout(a.lang)
+    layout = Layout(a.keys or a.lang)
     counts = {"words": 0, "swiped": 0, "one-key": 0, "no key": 0}
 
     def swipe(seq, s, rng):
@@ -319,8 +337,7 @@ def main():
                     pts, ts = swipe(seq, math.exp(rng.gaussian() * noise["sloppiness"]), rng)
                     f.write(f"{i}\t{r}\t{w}\t\t{points_text(layout, pts, ts)}\n")
             return
-        with gzip.open(os.path.join(HERE, "held-out", f"{a.lang}.tsv.gz"), "rt", encoding="utf-8") as src:
-            sentences = [line.rstrip("\n").split("\t")[2].lower() for line in src]
+        sentences = held_out(a.lang)
         rng = SplitMix64((a.seed * 7919 + SEED_OFFSET[a.lang]) & MASK)
         for n, sentence in enumerate(sentences[:a.limit]):
             words = [w for w in sentence.split(" ") if w]  # as Swift's split: no empty words

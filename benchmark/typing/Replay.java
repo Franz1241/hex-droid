@@ -1,6 +1,6 @@
 package local.hex.bench;
 
-import ly.anoma.hex.typing.*;
+import com.hex.droid.typing.*;
 import org.json.*;
 import java.io.*;
 import java.util.*;
@@ -17,7 +17,7 @@ public final class Replay {
         String[] rows = language.equals("de") ? new String[]{"qwertzuiopü", "asdfghjklöä", "yxcvbnm"}
             : language.equals("nb") ? new String[]{"qwertyuiopå", "asdfghjkløæ", "zxcvbnm"}
             : language.equals("fr") ? new String[]{"azertyuiop", "qsdfghjklm", "wxcvbn'"}
-            : new String[]{"qwertyuiop", language.equals("es") ? "asdfghjklñ" : "asdfghjkl", "zxcvbnm"};
+            : new String[]{"qwertyuiop", language.equals("es") || language.startsWith("auto") ? "asdfghjklñ" : "asdfghjkl", "zxcvbnm"};
         for (int row=0; row<rows.length; row++) {
             String letters=rows[row];
             for (int i=0; i<letters.length(); i++)
@@ -166,12 +166,18 @@ public final class Replay {
     // Where a typist aims off a key's centre, in points: T1 low and right; T1m low and left (T1 in a mirror, another
     // grip); T2 thumbs reaching inward, low; T3 a fixed aim of its own for every key, drawn once.
     static double[] bias(String typist, char letter, KeyGrid grid) {
-        double w=grid.getPitchX()-6, h=45;
+        KeyRect first = grid.getPlane()==null ? null : grid.getPlane().getCaps()[0];
+        double w=first==null ? grid.getPitchX()-6 : first.getRight()-first.getLeft();
+        double h=first==null ? 45 : first.getBottom()-first.getTop();
         KeyPoint c=grid.getCentres().get(letter);
         switch(typist) {
             case "T1": return new double[]{.2*w,.2*h};
             case "T1m": return new double[]{-.2*w,.2*h};
-            case "T2": return new double[]{(c.getX()<201 ? .2 : -.2)*w,.1*h};
+            case "T2": {
+                // The reference bar is off centre. Aim toward the middle of the letters instead.
+                DoubleSummaryStatistics x=grid.getCentres().values().stream().mapToDouble(KeyPoint::getX).summaryStatistics();
+                return new double[]{(c.getX()<(x.getMin()+x.getMax())/2 ? .2 : -.2)*w,.1*h};
+            }
             case "T3": {
                 // One generator for all the keys, in letter order: generators seeded one apart start alike.
                 if(aims==null) {
@@ -254,20 +260,26 @@ public final class Replay {
         TypingModel model=TypingModel.Companion.file(new File(args[0]),lang);
         // `MODEL SET LANG OUT [GEOMETRY]`: with a measured geometry, any number of sentences.
         boolean measured=!gate && args.length>4 && !args[4].startsWith("--");
-        KeyGrid grid=measured ? geometry(args[4]) : originalGeometry(lang); TypingWord state=new TypingWord(new SpatialDecoder(model), true);
+        cells=null; density=1;
+        KeyGrid source=originalGeometry(lang);
+        ReplayGeometry layout=measured || Boolean.getBoolean("hex.reference") ? null : new ReplayGeometry(lang);
+        KeyGrid grid=measured ? geometry(args[4]) : layout==null ? source : layout.grid;
+        if (layout!=null) { cells=layout.cells; density=com.hex.droid.keyboard.KeyRows.DENSITY; }
+        TypingWord state=new TypingWord(new SpatialDecoder(model), true);
         // `--gate` options for Labs › Keyboard › Adaptive touch's checks (quality-gate.py --adaptive): a typist who aims
         // off the centres, and Adaptive touch learning as the keyboard does, or reading a profile learned before.
         Map<String,String> options=new HashMap<>();
         // The same options after OUT (and GEOMETRY) time Adaptive touch per letter on the device (README › Adaptive touch).
         for(int i=measured?5:4;i+1<args.length;i+=2) options.put(args[i],args[i+1]);
         String typist=options.get("--typist");
+        boolean timed=gate && options.containsKey("--timing");
         AdaptiveTouch adaptive=adaptive(options);
         int sessionEvery=Integer.parseInt(options.getOrDefault("--sessions","0")), sentence=0, activeFrom=-1;
         StringBuilder uses=new StringBuilder();
         double[] now={0};
         if(adaptive!=null) { state.setAdaptive(adaptive); adaptive.setClock(() -> now[0]); adaptive.beginSession(); }
         int startUse=adaptive==null ? -1 : inUse(adaptive);
-        apostropheKey=lang.equals("fr")&&cells==null ? new KeyPoint(201+3*39.5,66.5+56*2) : null;
+        apostropheKey=layout!=null ? layout.apostrophe : lang.equals("fr")&&cells==null ? new KeyPoint(201+3*39.5,66.5+56*2) : null;
         boolean apostropheOnLetters=lang.equals("fr");
         kept.add(state);
         List<Long> letters=new ArrayList<>(), spaces=new ArrayList<>();
@@ -320,6 +332,10 @@ public final class Replay {
                         explicit=p==null && Character.isLetter(key); // IME long-press choice: w.explicit, no spatial evidence
                         x=p==null ? 0 : p.getX(); y=p==null ? 0 : p.getY();
                     }
+                    if(layout!=null && (!gate || points!=null)) {
+                        KeyPoint p=layout.map(source,key,x,y);
+                        x=p.getX(); y=p.getY();
+                    }
                     if(typist!=null && !explicit && Character.isLetter(key) && grid.getCentres().containsKey(Character.toLowerCase(key))) {
                         // The typist's own aim moves the tap, and the key under it types.
                         double[] b=bias(typist, Character.toLowerCase(key), grid);
@@ -359,7 +375,13 @@ public final class Replay {
                         }
                         out.append(key); if(!gate) shown=strip(state);
                     }
-                    if(gate) continue;
+                    if(gate) {
+                        if(timed && (key==' ' || Character.isLetter(key))) {
+                            if(key==' ') predictions(state,out.toString()); else strip(state);
+                            if(sentence>=100) (key==' '?spaces:letters).add(System.nanoTime()-start);
+                        }
+                        continue;
+                    }
                     (key==' '?spaces:letters).add(System.nanoTime()-start);
                     Integer j;
                     if((j=early.get(i+1))!=null) { hits[4]+=hit(shown,planned[j])?1:0; hits[5]++; }
@@ -381,7 +403,11 @@ public final class Replay {
                 for(int i=0;i<3;i++) { int err=edits(ref,words(results[i])); errors[i]+=err; if(err==0) exact[i]++; }
             }
         }
-        if(gate) { if(adaptive!=null) report(adaptive, options, activeFrom, startUse, uses, sentence); return; }
+        if(gate) {
+            if(adaptive!=null) report(adaptive, options, activeFrom, startUse, uses, sentence);
+            if(timed) { latency(lang+"_letter",letters); latency(lang+"_space",spaces); }
+            return;
+        }
         if(count!=2000&&!measured) throw new IllegalArgumentException("Incomplete synthetic set: "+count);
         if(adaptive!=null) report(adaptive, options, activeFrom, startUse, uses, sentence);
         if(outputs!=null) outputs.close();

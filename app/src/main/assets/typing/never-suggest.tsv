@@ -988,3 +988,18 @@ pt	swear	queca
 pt	swear	vadia
 pt	swear	vadias
 pt	swear	xoxota
+# The Automatic layout reads the rows of every language it writes, and these last: allow = a word another language lists
+# that this one ordinarily uses.
+en	allow	bite
+en	allow	con
+es	allow	con
+es	allow	negra
+es	allow	negro
+es	allow	negros
+it	allow	con
+it	allow	folla
+pt	allow	brinca
+pt	allow	fica
+pt	allow	negra
+pt	allow	negro
+pt	allow	negros
