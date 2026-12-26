@@ -1,5 +1,7 @@
-Whisper model weights by OpenAI; Q5_1 conversion distributed by Georgi Gerganov. MIT.
+Whisper model weights by OpenAI. Q5_1 and Q5_0 conversions distributed by Georgi Gerganov. MIT.
 whisper.cpp and ggml by Georgi Gerganov and contributors. MIT.
+Dictation on the phone's NPU: ggml's Hexagon backend, its DSP library as built in llama.cpp's release b12974, by the
+ggml authors. MIT. See whisper.cpp.txt. FastRPC headers by Qualcomm Innovation Center, Inc. BSD 3-Clause. See fastrpc.txt.
 Faster English dictation (Labs): Parakeet TDT-CTC 110M model weights by NVIDIA, CC BY 4.0, converted to GGUF and
 quantized to 8 bits by the transcribe.cpp authors; downloaded only when you ask. See parakeet-model.txt.
 transcribe.cpp by the transcribe.cpp authors, with ggml, miniz and Silero VAD code. MIT. See transcribe.cpp.txt.
@@ -28,6 +30,14 @@ word counts for 1980–2019: the share of each word written with a capital first
 The Spanish, German, French and Italian validity lists (.valid) come from the same word counts:
 spellings outside each model used at least 3,000 times (German: 10,000), with each word's count
 quantized to a cost.
+The Automatic layout's files (auto.hextm, auto.langs, auto.valid, auto.capitals) are Hex's merge of the English,
+Spanish, Portuguese, French and Italian files above and below, from the same sources under the same licences.
+Changes: added the models' word probabilities, combined their pairs, counted each language's share of a word.
+Automatic also includes Hex's own chat vocabulary and individual spelling counts derived from Tatoeba's
+English, Spanish, Portuguese, French and Italian sentence exports of 19 December 2026. Hex excluded test
+sentences, counted and filtered spellings and quantized their frequencies. No sentences or new pairs are included.
+Tatoeba contributors (see tatoeba-typing.txt), CC BY 2.0 FR
+https://tatoeba.org/en/downloads · https://creativecommons.org/licenses/by/2.0/fr/
 
 German, French and Italian use their corpus's alphabetic spellings; no external dictionary. French and
 Italian keep the books' elided forms ("c'est", "dell'anno") and leave out the same letters run together.

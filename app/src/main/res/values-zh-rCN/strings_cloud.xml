@@ -1,0 +1,37 @@
+<resources>
+    <string name="transcription">转录</string>
+    <string name="transcription_phone">在这台手机上</string>
+    <string name="transcription_phone_detail">私密，离线也能用</string>
+    <string name="transcription_cloud">云端（使用你的 API 密钥）</string>
+    <string name="transcription_cloud_short">云端</string>
+    <string name="transcription_cloud_detail">将每次听写的音频发送给你选择的服务商。对方无法响应时，改由这台手机转录</string>
+    <string name="cloud_statement">每次听写录下的音频都会发送给 %1$s，并附上你的自定义词汇和已学到的词作为提示。适用对方的隐私政策。</string>
+    <string name="cloud_custom">自定义（兼容 OpenAI）</string>
+    <string name="cloud_address">地址</string>
+    <string name="cloud_address_problem">需要以 https:// 开头的地址</string>
+    <string name="cloud_model">模型</string>
+    <string name="cloud_key">API 密钥</string>
+    <string name="cloud_key_hint">粘贴或输入你的密钥</string>
+    <string name="cloud_key_saved">已保存，在这台手机上加密</string>
+    <string name="cloud_key_problem">这不是 API 密钥</string>
+    <string name="cloud_key_unsaved">这台手机无法保存密钥</string>
+    <string name="cloud_key_other_address">已保存的密钥属于 %1$s，不会发送到这里。请为此地址添加密钥</string>
+    <string name="cloud_key_paste">粘贴</string>
+    <string name="cloud_key_clear">清除</string>
+    <string name="cloud_test">测试</string>
+    <string name="cloud_test_detail">发送一秒静音，检查密钥和模型</string>
+    <string name="cloud_testing">正在测试…</string>
+    <string name="cloud_test_works">可以使用：%1$s 在 %2$d 毫秒内响应</string>
+    <string name="cloud_test_no_key">请先添加 API 密钥</string>
+    <string name="cloud_test_no_connection">无法连接</string>
+    <string name="cloud_test_timeout">未及时收到响应</string>
+    <string name="cloud_test_unreadable">响应中没有转录文字</string>
+    <string name="cloud_translate_phone">按当前设置，“翻译我说的话”会留在这台手机上：只有所选模型支持翻译，且听写语言设为 Español 时，才会交给云端</string>
+    <string name="keyboard_note_cloud_failed">云端转录失败 · 已改用这台手机</string>
+    <string name="keyboard_note_cloud_key_rejected">API 密钥被拒绝 · 已改用这台手机</string>
+    <string name="keyboard_note_cloud_no_key">没有 API 密钥 · 已改用这台手机</string>
+    <string name="keyboard_note_cloud_limit">已达云端限额 · 已改用这台手机</string>
+    <string name="keyboard_note_cloud_no_connection">没有网络连接 · 已改用这台手机</string>
+    <string name="settings_privacy_line_cloud">你的听写会发送给 %1$s。你输入的内容保留在这台手机上</string>
+    <string name="settings_privacy_cloud">云端转录默认关闭，在“听写”中选择后才会启用。它会用你自己的 API 密钥，把每次听写录下的音频、语言、你的自定义词汇，以及 Hex 从你的修正中学到的词发送给你选择的服务商。即使本页其他地方说这些内容保留在手机上，服务商也会按自己的政策处理。Hex 会将密钥加密保存在这台手机上，不保存任何音频。</string>
+</resources>

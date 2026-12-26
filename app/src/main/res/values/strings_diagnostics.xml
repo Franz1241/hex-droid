@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <!-- Labs › Diagnostics (src/main/java/ly/anoma/hex/diagnostics), in Hex Preview and debug builds. English and Simplified
+    <!-- Diagnostics (src/main/java/com/hex/droid/diagnostics), in Hex Preview and debug builds. English and Simplified
          Chinese (values-zh-rCN) only. The report itself stays in English for whoever reads it. -->
-    <string name="labs_troubleshooting">Troubleshooting</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="diagnostics_detail">A report on how Hex runs on this phone</string>
     <string name="diagnostics_contents">The report has this phone’s model, Android version, memory, processor and vibration support, and Hex’s version, settings, test times and how long your last dictation took. Nothing you typed or said, and nothing is sent.</string>
     <string name="diagnostics_check">Check this phone</string>
     <string name="diagnostics_none">Tap Check this phone or a test to make the report.</string>
     <string name="diagnostics_copy">Copy report</string>
+    <string name="diagnostics_typing">Typing latency</string>
+    <string name="diagnostics_typing_run">Typing speed test</string>
     <string name="diagnostics_speed">Speed test</string>
     <string name="diagnostics_speed_detail">Transcribes a bundled 11-second English clip twice each way Hex can run it. It can take a few minutes.</string>
     <string name="diagnostics_run_app">Run in the app</string>

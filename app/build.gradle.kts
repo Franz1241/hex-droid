@@ -45,13 +45,44 @@ val prepareSpeechModel by tasks.registering {
     }
 }
 
+// The NPU's side of dictation on a Snapdragon 8 Gen 3 (Hexagon v75): ggml-hexagon's DSP library, taken from llama.cpp's
+// release b12974, whose ggml is the one in the whisper.cpp that src/main/cpp/CMakeLists.txt builds libhexnpu.so from. The two
+// must match: change both together. Building it here would take Qualcomm's Hexagon SDK. An asset, as Android's own linker
+// can't load it: Npu.kt copies it out for the DSP.
+val npuAssets = layout.buildDirectory.dir("generated/npu/assets")
+val prepareNpuLibrary by tasks.registering {
+    val release = "https://github.com/ggml-org/llama.cpp/releases/download/b12974/llama-b12974-bin-linux-arm64-snapdragon.tar.gz"
+    val releaseSha256 = "39818ea54e0581daf4d93b130927489564492ce275afc6ef2cb433a0c39e2382"
+    val librarySha256 = "be345e2f2e3e53c5a3d541ca404b02964bcc0f7f3a61b270b700ec845270c999"
+    inputs.property("url", release)
+    inputs.property("sha256", releaseSha256 + librarySha256)
+    val destination = npuAssets.map { it.file("npu/libggml-htp-v75.so") }
+    outputs.file(destination)
+    doLast {
+        fun sha256(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        val archive = temporaryDir.resolve("release.tar.gz")
+        try {
+            URI(release).toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 120_000
+            }.getInputStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+            check(sha256(archive) == releaseSha256) { "llama.cpp release checksum mismatch" }
+            val library = tarTree(resources.gzip(archive)).matching { include("*/lib/libggml-htp-v75.so") }.singleFile
+            check(sha256(library) == librarySha256) { "DSP library checksum mismatch" }
+            library.copyTo(destination.get().asFile, overwrite = true)
+        } finally {
+            archive.delete()
+        }
+    }
+}
+
 // Labs › Dictation sounds plays desktop Hex's own sound sets, read from the repository rather than copied: the
 // dictation sounds of each set only (none of the onboarding sounds), as assets/sounds/<set>/<sound>.wav.
 val soundAssets = layout.buildDirectory.dir("generated/sounds/assets")
 val prepareDictationSounds by tasks.registering(Sync::class) {
     val sets = listOf("classic", "signature", "click", "soft", "wood", "analog", "thock")
     val sounds = listOf("start", "stop", "done", "cancel", "error")
-    from(rootProject.file("../resources/audio/sounds")) {
+    from(rootProject.file("shared/sounds")) {
         sets.forEach { set -> sounds.forEach { include("$set/$it.wav") } }
     }
     into(soundAssets.map { it.dir("sounds") })
@@ -86,7 +117,7 @@ val requirePreviewKey by tasks.registering {
         }
     }
 }
-// A Hex Preview build's number: android/scripts/preview-release.sh passes the count of dev's commits up to the
+// A Hex Preview build's number: scripts/preview-release.sh passes the count of dev's commits up to the
 // commit it builds, which only grows. A local build without it is build 1 and updates to any published one.
 val previewBuild = providers.gradleProperty("hexPreviewBuild").orNull?.toInt() ?: 1
 val previewChannel = providers.gradleProperty("hexPreviewChannel").orNull
@@ -97,23 +128,23 @@ val feedbackKey = providers.gradleProperty("hexFeedbackKey").orNull?.trim().orEm
 check(feedbackKey.isEmpty() || Regex("bh_pub_[0-9a-f]{64}").matches(feedbackKey)) { "hexFeedbackKey must be a Bellhop report key (bh_pub_…)" }
 
 android {
-    namespace = "ly.anoma.hex"
+    namespace = "com.hex.droid"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "ly.anoma.hex"
+        applicationId = "com.hex.droid"
         minSdk = 31
         targetSdk = 36
         versionCode = 7
         versionName = "0.2.4"
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
-        // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
+        // Diagnostics in Preview, Droid and debug, never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild.cmake {
             arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
-            targets += listOf("hexspeech", "hexenglish")
+            targets += listOf("hexspeech", "hexenglish", "hexnpu")
         }
     }
     externalNativeBuild.cmake {
@@ -144,6 +175,13 @@ android {
             signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Daily install over this machine's debug APK, with the release optimiser and the same app data.
+        create("droid") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "DIAGNOSTICS", "true")
+        }
         // Hex Preview: the release build as an APK outside Google Play, beside the Play app, with its own updater
         // (src/preview). Play builds get src/play's empty one: Google Play forbids an app updating itself.
         create("preview") {
@@ -155,22 +193,28 @@ android {
             buildConfigField("boolean", "DIAGNOSTICS", "true")
         }
     }
-    sourceSets["debug"].java.srcDir("src/play/java")
+    for (name in listOf("debug", "droid")) {
+        sourceSets[name].java.srcDir("src/play/java")
+        sourceSets[name].manifest.srcFile("src/diagnostics/AndroidManifest.xml")
+        sourceSets[name].assets.srcDir("src/diagnostics/assets")
+    }
     sourceSets["release"].java.srcDir("src/play/java")
     // Labs › Diagnostics' speed-test clip ships only where the page does.
-    sourceSets["debug"].assets.srcDir("src/diagnostics/assets")
     sourceSets["preview"].assets.srcDir("src/diagnostics/assets")
     packaging.resources.excludes += "DebugProbesKt.bin"
-    buildFeatures { compose = true; buildConfig = true }
+    // The NPU link stub only declares symbols. The implementation belongs to the phone.
+    packaging.jniLibs.excludes += "**/libcdsprpc.so"
+    buildFeatures { compose = true; buildConfig = true; aidl = true }
     // TypingModel.asset maps each typing file through openFd, which fails on a compressed asset (TypingAssetsTest).
     // Labs › Dictation sounds hands SoundPool each sound through openFd too.
-    androidResources { noCompress += listOf("bin", "hextm", "valid", "capitals", "spellings", "wav") }
+    androidResources { noCompress += listOf("bin", "hextm", "valid", "capitals", "spellings", "langs", "wav") }
     sourceSets["main"].assets.srcDir(modelAssets)
     sourceSets["main"].assets.srcDir(soundAssets)
+    sourceSets["main"].assets.srcDir(npuAssets)
     // The same plain-text Android policy ships in Settings and in the Play listing drafts.
     sourceSets["main"].assets.srcDir(rootProject.file("play/policy"))
-    // The Hex words file's shared cases, read by path rather than copied (docs/specs/hex-words.md).
-    sourceSets["test"].resources.srcDir("../../tests/fixtures/hex-words")
+    // The Hex words file's shared cases, read by path rather than copied (docs/hex-words.md).
+    sourceSets["test"].resources.srcDir("../shared/hex-words")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -178,6 +222,8 @@ android {
 }
 
 androidComponents {
+    // Debug alone, beside src/diagnostics' manifest: a WAV dictated from adb (DictationFixture.kt).
+    onVariants(selector().withBuildType("debug")) { it.sources.manifests.addStaticManifestFile("src/debug/AndroidManifest.xml") }
     onVariants(selector().withBuildType("preview")) { variant ->
         val name = "${android.defaultConfig.versionName}-preview.$previewBuild"
         variant.outputs.forEach { it.versionCode.set(previewBuild); it.versionName.set(name) }
@@ -202,7 +248,8 @@ val verifyTypingModels by tasks.registering {
     val dir = file("src/main/assets/typing")
     val names = listOf("en.hextm", "es.hextm", "de.hextm", "nb.hextm", "fr.hextm", "it.hextm", "pt.hextm", "en.valid",
         "es.valid", "de.valid", "nb.valid", "fr.valid", "it.valid", "pt.valid",
-        "en.capitals", "es.capitals", "de.capitals", "fr.capitals", "it.capitals", "pt.capitals", "en.spellings")
+        "en.capitals", "es.capitals", "de.capitals", "fr.capitals", "it.capitals", "pt.capitals", "en.spellings",
+        "auto.hextm", "auto.langs", "auto.valid", "auto.capitals") // benchmark/typing/build-multilingual-model.py
     val manifest = dir.resolve("SHA256SUMS")
     inputs.files(names.map(dir::resolve) + manifest)
     doLast {
@@ -214,11 +261,11 @@ val verifyTypingModels by tasks.registering {
         }
     }
 }
-tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictationSounds, verifyInter, verifyTypingModels) }
+tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareNpuLibrary, prepareDictationSounds, verifyInter, verifyTypingModels) }
 // Every native library the APK ships, Hex's own and AndroidX's prebuilt ones, gets the check Hex's get when they are built
 // (src/main/cpp/check-imports.cmake): no call that starts, replaces or traces a process or loads a shared object, and
 // nothing exported but JNI entry points.
-tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview)NativeLibs")) }.configureEach {
+tasks.matching { it.name.matches(Regex("merge(Debug|Droid|Release|Preview)NativeLibs")) }.configureEach {
     val script = file("src/main/cpp/check-imports.cmake")
     val cmake = android.sdkDirectory.resolve("cmake/3.22.1/bin/cmake")
     val nm = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles().orEmpty().map { it.resolve("bin/llvm-nm") }

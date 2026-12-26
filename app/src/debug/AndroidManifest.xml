@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only adb may send to it: DUMP is Android's own permission, which the shell has and no installed app can get. -->
+        <receiver android:name=".DictationFixture" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name=".MicrophoneFixture" android:exported="true" android:permission="android.permission.DUMP"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" android:excludeFromRecents="true"
+            android:taskAffinity="" android:windowSoftInputMode="stateAlwaysHidden" />
+    </application>
+</manifest>

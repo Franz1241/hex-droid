@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="labs_troubleshooting">Устранение неполадок</string>
     <string name="diagnostics">Диагностика</string>
     <string name="diagnostics_detail">Отчёт о том, как Hex работает на этом телефоне</string>
     <string name="diagnostics_contents">В отчёте есть модель телефона, версия Android, память, процессор и поддержка вибрации, а также версия Hex, настройки, время тестов и сколько заняла ваша последняя диктовка. Ничего из того, что вы печатали или говорили, и ничего не отправляется.</string>
     <string name="diagnostics_check">Проверить телефон</string>
     <string name="diagnostics_none">Нажмите «Проверить телефон» или тест, чтобы составить отчёт.</string>
     <string name="diagnostics_copy">Копировать отчёт</string>
+    <string name="diagnostics_typing">Задержка при вводе</string>
+    <string name="diagnostics_typing_run">Тест скорости ввода</string>
     <string name="diagnostics_speed">Тест скорости</string>
     <string name="diagnostics_speed_detail">Дважды распознаёт встроенный 11-секундный английский фрагмент каждым способом, которым может работать Hex. Это может занять несколько минут.</string>
     <string name="diagnostics_run_app">Запустить в приложении</string>

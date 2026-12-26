@@ -1,6 +1,6 @@
 # Data safety answers
 
-For Hex for Android (`ly.anoma.hex`), including its input method and bundled libraries. Quoted definitions are from [Play’s Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469).
+For Hex for Android (`com.hex.droid`), including its input method and bundled libraries. Quoted definitions are from [Play’s Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469).
 
 Send feedback (Home › Send feedback, in every build with a report key, Play builds included) means Hex now “collects” in Play’s sense: “"Collect" means transmitting data from your app off a user’s device.” These answers replace the earlier “No data collected” before the first Play upload that contains it.
 
@@ -26,12 +26,16 @@ Every type below is **Collected: yes, Shared: no, Processed ephemerally: no, Opt
 
 App activity › **Other user-generated content** (“Any other user-generated content not listed here, or in any other section. For example, user bios, notes, or open-ended responses.”) is the alternative home for the message; declare it as well if Play’s reviewers read the form as open-ended responses rather than messages. Purposes, as Play defines them: **App functionality** “Used for features that are available in the app”; **Analytics** “Used to collect data about how users use the app or how it performs”, whose examples include “to diagnose and fix bugs or crashes”; **Developer communications** “Used to send news or notifications about the app or the developer” (replies to the person’s feedback by email).
 
-Not collected: audio, typed text in other apps, transcripts, vocabulary, corrections, location, contacts, `user` (Hex has no accounts) and `logs`. Without an email, feedback is anonymous (`"anonymous": true`: no email, install ID or user).
+**Add screenshots** in Clipboard settings is off by default. With full photo permission, Hex reads new screenshots into local clipboard history and creates thumbnails on the phone. This feature sends nothing off the device. Pasting a screenshot gives it to the app the person chose.
 
-**Network:** Get started downloads one fixed, public 190 MB Whisper model from Hugging Face and its delivery network, with a generic user agent and no identifier, audio, text or usage events. Send feedback makes one `POST https://api.blhp.app/v1/feedback` when Send is tapped. The IME does not initiate network requests.
+**Cloud transcription** (Settings › Dictation › Transcription, off by default) sends the audio of each dictation, with its language and custom vocabulary, to the provider the person chose with their own API key. Anomaly never receives it, but Play’s “collect” means any transmission off the device, so before a Play upload that contains it declare Audio files › **Voice or sound recordings** as collected and optional, for App functionality, and check whether the user-initiated exemption covers the sharing.
 
-The microphone is used only when the person starts dictation. Audio is processed in memory and is never saved as a recording. Suggestions and corrections run on-device. Choosing to insert text into another app gives it the text; that app’s handling of it is separate.
+Not collected by Anomaly: audio, typed text in other apps, transcripts, vocabulary, corrections, location, contacts, `user` (Hex has no accounts) and `logs`. Without an email, feedback is anonymous (`"anonymous": true`: no email, install ID or user).
+
+**Network:** Get started downloads one fixed, public 190 MB Whisper model from Hugging Face and its delivery network, with a generic user agent and no identifier, audio, text or usage events. Send feedback makes one `POST https://api.blhp.app/v1/feedback` when Send is tapped. With Cloud transcription on, each dictation makes one `POST` to `/audio/transcriptions` (or `/audio/translations`) of the chosen provider, from the IME too; otherwise the IME does not initiate network requests.
+
+The microphone is used only when the person starts dictation. Audio is processed in memory, on the device unless Cloud transcription is on, and is never saved as a recording. Suggestions and corrections run on-device. Choosing to insert text into another app gives it the text; that app’s handling of it is separate.
 
 **Privacy policy URL:** https://dev.anoma.ly/hex/privacy
 
-**In-app text:** Settings → Privacy → Privacy policy, from [the Android policy](policy/privacy-policy.txt), which now has a “Feedback you send” section. The live page must say the same for Android before submission.
+**In-app text:** Settings → Privacy → Privacy policy, from [the Android policy](policy/privacy-policy.txt), which has “Cloud transcription” and “Feedback you send” sections. The live page must say the same for Android before submission.

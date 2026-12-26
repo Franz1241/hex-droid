@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only our Diagnostics page or adb shell can run this, in a process separate from the IME. -->
+        <activity android:name=".diagnostics.TypingSpeedActivity" android:process=":typing"
+            android:exported="true" android:permission="android.permission.DUMP"
+            android:taskAffinity="" android:excludeFromRecents="true" android:autoRemoveFromRecents="true"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+    </application>
+</manifest>

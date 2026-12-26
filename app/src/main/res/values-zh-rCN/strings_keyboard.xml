@@ -54,7 +54,6 @@
     <string name="keyboard_tool_settings">键盘设置</string>
     <string name="keyboard_tool_undo">撤销自动更正</string>
     <string name="keyboard_tools_show">显示键盘工具</string>
-    <string name="keyboard_tools_hide">显示建议</string>
     <string name="keyboard_next">下一个键盘</string>
     <string name="keyboard_hex">Hex 听写</string>
     <string name="keyboard_space">空格</string>
@@ -89,10 +88,13 @@
     <string name="keyboard_menu_clipboard">剪贴板</string>
     <string name="keyboard_paste_copied">粘贴“%1$s”</string>
     <string name="keyboard_menu_volume">音量</string>
-    <string name="keyboard_clipboard_empty">你复制的文字会在这里显示一小时</string>
+    <string name="keyboard_clipboard_empty">你复制的文字和图片会显示在这里</string>
+    <string name="keyboard_clipboard_image">图片</string>
+    <string name="keyboard_clipboard_image_copied">图片已复制。长按输入框，然后点按“粘贴”。</string>
+    <string name="keyboard_clipboard_pins_full">最多可固定 %1$d 条。请先取消固定一条。</string>
     <string name="keyboard_clipboard_hint">点按即可粘贴，长按可固定或删除</string>
     <plurals name="keyboard_clipboard_clear_confirm">
-        <item quantity="other">要清除 %d 条复制的文字吗？已固定的会保留。</item>
+        <item quantity="other">要清除 %d 条复制的内容吗？已固定的会保留。</item>
     </plurals>
     <string name="keyboard_clipboard_pin">固定</string>
     <string name="keyboard_clipboard_unpin">取消固定</string>
@@ -104,7 +106,6 @@
     <string name="keyboard_paste_english">以英语粘贴</string>
     <string name="keyboard_paste_spoken">按原话粘贴</string>
     <string name="keyboard_menu_clean">整理我说的话</string>
-    <string name="keyboard_menu_clean_unavailable">此语言不可用</string>
     <string name="keyboard_menu_translate">翻译我说的话</string>
     <string name="keyboard_menu_popups">字符预览</string>
     <string name="keyboard_menu_haptics">按键触感</string>

@@ -1,0 +1,37 @@
+<resources>
+    <string name="transcription">Transkription</string>
+    <string name="transcription_phone">Auf diesem Telefon</string>
+    <string name="transcription_phone_detail">Privat und auch offline</string>
+    <string name="transcription_cloud">Cloud (dein API-Schlüssel)</string>
+    <string name="transcription_cloud_short">Cloud</string>
+    <string name="transcription_cloud_detail">Sendet die Aufnahme jedes Diktats an den Anbieter, den du wählst. Wenn er nicht antworten kann, transkribiert dieses Telefon</string>
+    <string name="cloud_statement">Die Aufnahme jedes Diktats wird an %1$s gesendet, mit deinem eigenen Wortschatz und gelernten Wörtern als Hinweisen. Es gilt dessen Datenschutzerklärung.</string>
+    <string name="cloud_custom">Eigener (OpenAI-kompatibel)</string>
+    <string name="cloud_address">Adresse</string>
+    <string name="cloud_address_problem">Braucht eine Adresse, die mit https:// beginnt</string>
+    <string name="cloud_model">Modell</string>
+    <string name="cloud_key">API-Schlüssel</string>
+    <string name="cloud_key_hint">Schlüssel einfügen oder eintippen</string>
+    <string name="cloud_key_saved">Gespeichert, auf diesem Telefon verschlüsselt</string>
+    <string name="cloud_key_problem">Das ist kein API-Schlüssel</string>
+    <string name="cloud_key_unsaved">Dieses Telefon konnte den Schlüssel nicht speichern</string>
+    <string name="cloud_key_other_address">Der gespeicherte Schlüssel gilt für %1$s und wird nicht hierher gesendet. Füge einen für diese Adresse hinzu</string>
+    <string name="cloud_key_paste">Einfügen</string>
+    <string name="cloud_key_clear">Löschen</string>
+    <string name="cloud_test">Testen</string>
+    <string name="cloud_test_detail">Sendet eine Sekunde Stille, um Schlüssel und Modell zu prüfen</string>
+    <string name="cloud_testing">Wird getestet…</string>
+    <string name="cloud_test_works">Funktioniert: %1$s hat in %2$d ms geantwortet</string>
+    <string name="cloud_test_no_key">Füge zuerst einen API-Schlüssel hinzu</string>
+    <string name="cloud_test_no_connection">Keine Verbindung möglich</string>
+    <string name="cloud_test_timeout">Keine Antwort in der vorgesehenen Zeit</string>
+    <string name="cloud_test_unreadable">Die Antwort war kein Transkript</string>
+    <string name="cloud_translate_phone">Mit diesen Einstellungen bleibt „Gesprochenes übersetzen“ auf diesem Telefon: In die Cloud geht es nur mit einem Modell, das übersetzt, und Español als Diktiersprache</string>
+    <string name="keyboard_note_cloud_failed">Cloud-Transkription fehlgeschlagen · dieses Telefon verwendet</string>
+    <string name="keyboard_note_cloud_key_rejected">API-Schlüssel abgelehnt · dieses Telefon verwendet</string>
+    <string name="keyboard_note_cloud_no_key">Kein API-Schlüssel · dieses Telefon verwendet</string>
+    <string name="keyboard_note_cloud_limit">Cloud-Limit erreicht · dieses Telefon verwendet</string>
+    <string name="keyboard_note_cloud_no_connection">Keine Verbindung · dieses Telefon verwendet</string>
+    <string name="settings_privacy_line_cloud">Deine Diktate gehen an %1$s. Was du tippst, bleibt auf diesem Telefon</string>
+    <string name="settings_privacy_cloud">Die Cloud-Transkription ist aus, bis du sie unter Diktat wählst. Sie sendet die Aufnahme jedes Diktats, seine Sprache, deinen eigenen Wortschatz und die Wörter, die Hex aus deinen Korrekturen gelernt hat, mit deinem eigenen API-Schlüssel an den Anbieter, den du auswählst. Dieser behandelt sie nach seinen eigenen Richtlinien, auch wenn der Rest dieser Seite sagt, dass etwas auf dem Telefon bleibt. Hex bewahrt den Schlüssel verschlüsselt auf diesem Telefon auf und speichert keine Aufnahmen.</string>
+</resources>

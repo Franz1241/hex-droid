@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folder of copied images Clipboard history keeps (Settings › Keyboard › Clipboard history) is ever shared.
+     FileProvider has no name for noBackupFilesDir, which sits beside filesDir. -->
+<paths>
+    <files-path name="images" path="../no_backup/clipboard-images/" />
+</paths>

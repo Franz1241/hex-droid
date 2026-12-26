@@ -16,6 +16,6 @@ IARC draft for Hex keyboard. Select **All other app types** (a keyboard utility)
 | Digital purchases, subscriptions, randomized items or ads | No. |
 | Age-restricted products, dating, financial services or a game | No. |
 
-If asked about AI functionality, describe it as on-device speech transcription, optional Spanish-to-English translation and keyboard prediction. It does not offer an open-ended chatbot, image generation or public content creation. These answers describe the keyboard, not the content of an unrelated app where someone uses it.
+If asked about AI functionality, describe it as on-device speech transcription (or, if the person chooses it, their own cloud provider’s), optional Spanish-to-English translation and keyboard prediction. It does not offer an open-ended chatbot, image generation or public content creation. These answers describe the keyboard, not the content of an unrelated app where someone uses it.
 
 [Google Play content ratings](https://support.google.com/googleplay/android-developer/answer/9859655)

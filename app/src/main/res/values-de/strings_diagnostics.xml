@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Labs › Diagnostics (German). The report itself stays in English for whoever reads it. -->
-    <string name="labs_troubleshooting">Fehlerbehebung</string>
+    <!-- Diagnostics (German). The report itself stays in English for whoever reads it. -->
     <string name="diagnostics">Diagnose</string>
     <string name="diagnostics_detail">Ein Bericht darüber, wie Hex auf diesem Telefon läuft</string>
     <string name="diagnostics_contents">Der Bericht enthält Modell, Android-Version, Arbeitsspeicher, Prozessor und Vibrationsunterstützung dieses Telefons sowie Version, Einstellungen und Testzeiten von Hex und wie lange dein letztes Diktat gedauert hat. Nichts, was du getippt oder gesagt hast, und es wird nichts gesendet.</string>
     <string name="diagnostics_check">Dieses Telefon prüfen</string>
     <string name="diagnostics_none">Tippe auf „Dieses Telefon prüfen“ oder einen Test, um den Bericht zu erstellen.</string>
     <string name="diagnostics_copy">Bericht kopieren</string>
+    <string name="diagnostics_typing">Tippverzögerung</string>
+    <string name="diagnostics_typing_run">Tippgeschwindigkeit testen</string>
     <string name="diagnostics_speed">Geschwindigkeitstest</string>
     <string name="diagnostics_speed_detail">Transkribiert einen mitgelieferten englischen Clip von 11 Sekunden zweimal auf jede Art, auf die Hex ihn ausführen kann. Das kann einige Minuten dauern.</string>
     <string name="diagnostics_run_app">In der App ausführen</string>

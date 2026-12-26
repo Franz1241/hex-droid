@@ -1,0 +1,43 @@
+<resources>
+    <!-- Settings › Dictation › Transcription: this phone, or a cloud provider with the person's own API key. The Chinese,
+         Turkish, Russian and German copies are in each language's strings_cloud.xml. -->
+    <string name="transcription">Transcription</string>
+    <string name="transcription_phone">On this phone</string>
+    <string name="transcription_phone_detail">Private, and works offline</string>
+    <string name="transcription_cloud">Cloud (your API key)</string>
+    <string name="transcription_cloud_short">Cloud</string>
+    <string name="transcription_cloud_detail">Sends each dictation’s audio to the provider you choose. When it can’t answer, this phone transcribes it instead</string>
+    <!-- %1$s: the provider's name, or a custom server's host. -->
+    <string name="cloud_statement">The recorded audio of each dictation is sent to %1$s, with your custom vocabulary and learned words as hints. Its privacy policy applies.</string>
+    <string name="cloud_custom">Custom (OpenAI-compatible)</string>
+    <string name="cloud_address">Address</string>
+    <string name="cloud_address_problem">Needs an address that starts with https://</string>
+    <string name="cloud_model">Model</string>
+    <string name="cloud_key">API key</string>
+    <string name="cloud_key_hint">Paste or type your key</string>
+    <string name="cloud_key_saved">Saved, encrypted on this phone</string>
+    <string name="cloud_key_problem">That isn’t an API key</string>
+    <string name="cloud_key_unsaved">This phone couldn’t save the key</string>
+    <string name="cloud_key_other_address">The saved key is for %1$s and isn’t sent here. Add one for this address</string>
+    <string name="cloud_key_paste">Paste</string>
+    <string name="cloud_key_clear">Clear</string>
+    <string name="cloud_test">Test</string>
+    <string name="cloud_test_detail">Sends a second of silence to check the key and the model</string>
+    <string name="cloud_testing">Testing…</string>
+    <!-- %1$s: the model's name. -->
+    <string name="cloud_test_works">Works: %1$s answered in %2$d ms</string>
+    <string name="cloud_test_no_key">Add an API key first</string>
+    <string name="cloud_test_no_connection">Couldn’t connect</string>
+    <string name="cloud_test_timeout">No answer in time</string>
+    <string name="cloud_test_unreadable">The answer wasn’t a transcript</string>
+    <string name="cloud_translate_phone">With these settings, Translate what I say stays on this phone: it goes to the cloud only with a model that translates and Dictation language set to Español</string>
+    <!-- In the strip, after the phone transcribed a dictation the provider didn't. Short: they share the line with Undo. -->
+    <string name="keyboard_note_cloud_failed">Cloud transcription failed · used this phone</string>
+    <string name="keyboard_note_cloud_key_rejected">API key rejected · used this phone</string>
+    <string name="keyboard_note_cloud_no_key">No API key · used this phone</string>
+    <string name="keyboard_note_cloud_limit">Cloud limit reached · used this phone</string>
+    <string name="keyboard_note_cloud_no_connection">No connection · used this phone</string>
+    <!-- The Privacy page, with Cloud on in place of settings_privacy_line, then its paragraph on Cloud. -->
+    <string name="settings_privacy_line_cloud">Your dictations go to %1$s. What you type stays on this phone</string>
+    <string name="settings_privacy_cloud">Cloud transcription, off unless you choose it in Dictation, sends the recorded audio of each dictation, its language, your custom vocabulary and the words Hex learned from your fixes to the provider you pick, with your own API key. That provider handles them under its own policy, whatever the rest of this page says stays on the phone. Hex keeps the key encrypted on this phone and saves no audio.</string>
+</resources>

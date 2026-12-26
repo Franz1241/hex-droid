@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Optional screenshot history. Request selected access explicitly to distinguish it from full access. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Whether the phone's network charges for data (unmetered Wi-Fi or not), so the speech model waits for Wi-Fi
          unless the person chooses mobile data. Hex asks for nothing else about the network. -->
@@ -20,16 +24,23 @@
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
         android:theme="@style/HexApp" android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <!-- Qualcomm's way to the phone's NPU, which libhexnpu.so links to: part of the phone, never in the APK. Other phones
+             do without it and dictate on the processor. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <!-- One process lifetime per DSP session. Only our own UID can bind. -->
+        <service android:name=".speech.NpuService" android:process=":npu" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true"
+            android:launchMode="singleTask" android:documentLaunchMode="never"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Hex words files (docs/specs/hex-words.md): opened from Files, mail or the share sheet into a review
+        <!-- Hex words files (docs/hex-words.md): opened from Files, mail or the share sheet into a review
              sheet that changes nothing until Add. Content addresses only, no BROWSABLE category. -->
-        <activity android:name=".words.WordsActivity" android:exported="true" android:label="@string/words_open_label">
+        <activity android:name=".words.WordsActivity" android:exported="true" android:label="@string/words_open_label"
+            android:taskAffinity="" android:excludeFromRecents="true" android:autoRemoveFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -51,6 +62,12 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/words_files" />
         </provider>
+        <!-- A copied image Clipboard history kept, inserted or pasted into the app in front (res/xml/clipboard_images.xml);
+             not exported, a read-only grant for that one image. -->
+        <provider android:name=".keyboard.ClipboardImages" android:authorities="${applicationId}.clipboard"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/clipboard_images" />
+        </provider>
         <service android:name=".keyboard.HexKeyboard" android:label="@string/app_name"
             android:theme="@style/HexIme" android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">
@@ -70,13 +87,14 @@
             </intent-filter>
         </service>
         <activity android:name=".QuickDictationActivity" android:exported="false" android:theme="@style/HexSheet"
-            android:taskAffinity="" android:launchMode="singleTask" android:excludeFromRecents="true"
+            android:taskAffinity="" android:launchMode="singleTask" android:excludeFromRecents="true" android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale" />
         <!-- Labs › Keyboard › Answer apps' speech requests. Off in the manifest: the Labs switch enables it, so with the
              lab off Android never offers Hex as a speech app. Exported because any app (SwiftKey's mic) may send the
              request; it records only while its bar is on screen. Standard launch mode in the caller's task, so the
              result goes back to it. -->
         <activity android:name=".SpeechRequestActivity" android:exported="true" android:enabled="false"
+            android:taskAffinity="" android:excludeFromRecents="true" android:autoRemoveFromRecents="true"
             android:theme="@style/HexSheet" android:label="@string/app_name"
             android:windowSoftInputMode="stateUnchanged|adjustNothing"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale">

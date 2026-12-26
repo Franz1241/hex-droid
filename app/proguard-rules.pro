@@ -1,9 +1,16 @@
-# libhexspeech and libhexenglish resolve these classes and methods by their JNI names.
--keep class ly.anoma.hex.speech.Whisper {
+# libhexspeech, libhexnpu and libhexenglish resolve these classes and methods by their JNI names.
+-keep class com.hex.droid.speech.Whisper {
     native <methods>;
 }
--keep class ly.anoma.hex.speech.Parakeet {
+-keep class com.hex.droid.speech.WhisperNpu {
     native <methods>;
+}
+-keep class com.hex.droid.speech.Parakeet {
+    native <methods>;
+}
+# libhexspeech calls this one back by its name.
+-keep class com.hex.droid.speech.LanguageRule {
+    int choose(float[], int);
 }
 
 # Drop diagnostic calls from managed release code, including dependencies.

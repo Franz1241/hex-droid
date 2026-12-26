@@ -1,0 +1,37 @@
+<resources>
+    <string name="transcription">Yazıya dökme</string>
+    <string name="transcription_phone">Bu telefonda</string>
+    <string name="transcription_phone_detail">Gizli, çevrimdışı da çalışır</string>
+    <string name="transcription_cloud">Bulut (kendi API anahtarınız)</string>
+    <string name="transcription_cloud_short">Bulut</string>
+    <string name="transcription_cloud_detail">Her diktenin sesini seçtiğiniz sağlayıcıya gönderir. Yanıt veremediğinde bu telefon yazıya döker</string>
+    <string name="cloud_statement">Her diktenin kaydedilen sesi, ipucu olarak özel kelimeleriniz ve öğrenilen kelimelerle birlikte %1$s sağlayıcısına gönderilir. Onun gizlilik politikası geçerlidir.</string>
+    <string name="cloud_custom">Özel (OpenAI uyumlu)</string>
+    <string name="cloud_address">Adres</string>
+    <string name="cloud_address_problem">https:// ile başlayan bir adres gerekir</string>
+    <string name="cloud_model">Model</string>
+    <string name="cloud_key">API anahtarı</string>
+    <string name="cloud_key_hint">Anahtarınızı yapıştırın veya yazın</string>
+    <string name="cloud_key_saved">Kaydedildi, bu telefonda şifreli</string>
+    <string name="cloud_key_problem">Bu bir API anahtarı değil</string>
+    <string name="cloud_key_unsaved">Bu telefon anahtarı kaydedemedi</string>
+    <string name="cloud_key_other_address">Kayıtlı anahtar %1$s içindir ve buraya gönderilmez. Bu adres için bir anahtar ekleyin</string>
+    <string name="cloud_key_paste">Yapıştır</string>
+    <string name="cloud_key_clear">Temizle</string>
+    <string name="cloud_test">Test et</string>
+    <string name="cloud_test_detail">Anahtarı ve modeli denetlemek için bir saniyelik sessizlik gönderir</string>
+    <string name="cloud_testing">Test ediliyor…</string>
+    <string name="cloud_test_works">Çalışıyor: %1$s, %2$d ms içinde yanıt verdi</string>
+    <string name="cloud_test_no_key">Önce bir API anahtarı ekleyin</string>
+    <string name="cloud_test_no_connection">Bağlanılamadı</string>
+    <string name="cloud_test_timeout">Zamanında yanıt gelmedi</string>
+    <string name="cloud_test_unreadable">Yanıt bir döküm değildi</string>
+    <string name="cloud_translate_phone">Bu ayarlarla “Söylediklerimi çevir” bu telefonda çalışır: buluta yalnızca çeviri yapan bir modelle ve dikte dili Español iken gider</string>
+    <string name="keyboard_note_cloud_failed">Bulut yazıya dökemedi · bu telefon kullanıldı</string>
+    <string name="keyboard_note_cloud_key_rejected">API anahtarı reddedildi · bu telefon kullanıldı</string>
+    <string name="keyboard_note_cloud_no_key">API anahtarı yok · bu telefon kullanıldı</string>
+    <string name="keyboard_note_cloud_limit">Bulut sınırına ulaşıldı · bu telefon kullanıldı</string>
+    <string name="keyboard_note_cloud_no_connection">Bağlantı yok · bu telefon kullanıldı</string>
+    <string name="settings_privacy_line_cloud">Dikteleriniz %1$s sağlayıcısına gider. Yazdıklarınız bu telefonda kalır</string>
+    <string name="settings_privacy_cloud">Bulutta yazıya dökme, siz Dikte\'de seçene kadar kapalıdır. Her diktenin kaydedilen sesini, dilini, özel kelimelerinizi ve Hex\'in düzeltmelerinizden öğrendiği kelimeleri kendi API anahtarınızla seçtiğiniz sağlayıcıya gönderir. Bu sayfanın geri kalanı telefonda kaldığını söylese bile, sağlayıcı bunları kendi politikasına göre işler. Hex anahtarı bu telefonda şifreli tutar ve ses kaydetmez.</string>
+</resources>

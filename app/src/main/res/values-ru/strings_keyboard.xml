@@ -53,7 +53,6 @@
     <string name="keyboard_tool_settings">Настройки клавиатуры</string>
     <string name="keyboard_tool_undo">Отменить автозамену</string>
     <string name="keyboard_tools_show">Показать инструменты клавиатуры</string>
-    <string name="keyboard_tools_hide">Показать подсказки</string>
     <string name="keyboard_next">Следующая клавиатура</string>
     <string name="keyboard_hex">Диктовка Hex</string>
     <string name="keyboard_space">Пробел</string>
@@ -88,13 +87,16 @@
     <string name="keyboard_menu_clipboard">Буфер обмена</string>
     <string name="keyboard_paste_copied">Вставить «%1$s»</string>
     <string name="keyboard_menu_volume">Громкость</string>
-    <string name="keyboard_clipboard_empty">Скопированный текст появляется здесь на час</string>
+    <string name="keyboard_clipboard_empty">Здесь появляются скопированные тексты и изображения</string>
+    <string name="keyboard_clipboard_image">Изображение</string>
+    <string name="keyboard_clipboard_image_copied">Изображение скопировано. Удерживайте поле и нажмите «Вставить».</string>
+    <string name="keyboard_clipboard_pins_full">Закрепить можно не больше %1$d. Сначала открепите что-нибудь.</string>
     <string name="keyboard_clipboard_hint">Нажмите, чтобы вставить, удерживайте, чтобы закрепить или удалить</string>
     <plurals name="keyboard_clipboard_clear_confirm">
-        <item quantity="one">Очистить %d скопированный текст? Закреплённые останутся.</item>
-        <item quantity="few">Очистить %d скопированных текста? Закреплённые останутся.</item>
-        <item quantity="many">Очистить %d скопированных текстов? Закреплённые останутся.</item>
-        <item quantity="other">Очистить %d скопированного текста? Закреплённые останутся.</item>
+        <item quantity="one">Очистить %d скопированный элемент? Закреплённые останутся.</item>
+        <item quantity="few">Очистить %d скопированных элемента? Закреплённые останутся.</item>
+        <item quantity="many">Очистить %d скопированных элементов? Закреплённые останутся.</item>
+        <item quantity="other">Очистить %d скопированного элемента? Закреплённые останутся.</item>
     </plurals>
     <string name="keyboard_clipboard_pin">Закрепить</string>
     <string name="keyboard_clipboard_unpin">Открепить</string>
@@ -106,7 +108,6 @@
     <string name="keyboard_paste_english">Вставить на английском</string>
     <string name="keyboard_paste_spoken">Вставить как сказано</string>
     <string name="keyboard_menu_clean">Очищать сказанное</string>
-    <string name="keyboard_menu_clean_unavailable">Не для этого языка</string>
     <string name="keyboard_menu_translate">Переводить сказанное</string>
     <string name="keyboard_menu_popups">Увеличение при нажатии</string>
     <string name="keyboard_menu_haptics">Вибрация клавиш</string>

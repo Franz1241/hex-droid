@@ -54,7 +54,6 @@
     <string name="keyboard_tool_settings">Klavye ayarları</string>
     <string name="keyboard_tool_undo">Otomatik düzeltmeyi geri al</string>
     <string name="keyboard_tools_show">Klavye araçlarını göster</string>
-    <string name="keyboard_tools_hide">Önerileri göster</string>
     <string name="keyboard_next">Sonraki klavye</string>
     <string name="keyboard_hex">Hex dikte</string>
     <string name="keyboard_space">Boşluk</string>
@@ -89,11 +88,14 @@
     <string name="keyboard_menu_clipboard">Pano</string>
     <string name="keyboard_paste_copied">“%1$s” yapıştır</string>
     <string name="keyboard_menu_volume">Ses düzeyi</string>
-    <string name="keyboard_clipboard_empty">Kopyaladığınız metin burada bir saat görünür</string>
+    <string name="keyboard_clipboard_empty">Kopyaladığınız metinler ve görseller burada görünür</string>
+    <string name="keyboard_clipboard_image">Görsel</string>
+    <string name="keyboard_clipboard_image_copied">Görsel kopyalandı. Alanı basılı tutup Yapıştır\'a dokunun.</string>
+    <string name="keyboard_clipboard_pins_full">En fazla %1$d öğe sabitlenebilir. Önce birinin sabitlemesini kaldırın.</string>
     <string name="keyboard_clipboard_hint">Yapıştırmak için dokunun, sabitlemek veya silmek için basılı tutun</string>
     <plurals name="keyboard_clipboard_clear_confirm">
-        <item quantity="one">Kopyalanan %d metin temizlensin mi? Sabitlenenler kalır.</item>
-        <item quantity="other">Kopyalanan %d metin temizlensin mi? Sabitlenenler kalır.</item>
+        <item quantity="one">Kopyalanan %d öğe temizlensin mi? Sabitlenenler kalır.</item>
+        <item quantity="other">Kopyalanan %d öğe temizlensin mi? Sabitlenenler kalır.</item>
     </plurals>
     <string name="keyboard_clipboard_pin">Sabitle</string>
     <string name="keyboard_clipboard_unpin">Sabitlemeyi kaldır</string>
@@ -105,7 +107,6 @@
     <string name="keyboard_paste_english">İngilizce yapıştır</string>
     <string name="keyboard_paste_spoken">Söylendiği gibi yapıştır</string>
     <string name="keyboard_menu_clean">Söylediklerimi düzelt</string>
-    <string name="keyboard_menu_clean_unavailable">Bu dil için kullanılamaz</string>
     <string name="keyboard_menu_translate">Söylediklerimi çevir</string>
     <string name="keyboard_menu_popups">Tuş açılır pencereleri</string>
     <string name="keyboard_menu_haptics">Tuş titreşimi</string>

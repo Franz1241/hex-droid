@@ -1,0 +1,37 @@
+<resources>
+    <string name="transcription">Распознавание</string>
+    <string name="transcription_phone">На этом телефоне</string>
+    <string name="transcription_phone_detail">Конфиденциально и без интернета</string>
+    <string name="transcription_cloud">Облако (ваш ключ API)</string>
+    <string name="transcription_cloud_short">Облако</string>
+    <string name="transcription_cloud_detail">Отправляет аудио каждой диктовки выбранному вами провайдеру. Если он не может ответить, речь распознаёт этот телефон</string>
+    <string name="cloud_statement">Записанное аудио каждой диктовки отправляется в %1$s, вместе с вашим словарём и выученными словами как подсказками. Действует политика конфиденциальности этого провайдера.</string>
+    <string name="cloud_custom">Свой (совместимый с OpenAI)</string>
+    <string name="cloud_address">Адрес</string>
+    <string name="cloud_address_problem">Нужен адрес, который начинается с https://</string>
+    <string name="cloud_model">Модель</string>
+    <string name="cloud_key">Ключ API</string>
+    <string name="cloud_key_hint">Вставьте или введите ключ</string>
+    <string name="cloud_key_saved">Сохранён, зашифрован на этом телефоне</string>
+    <string name="cloud_key_problem">Это не ключ API</string>
+    <string name="cloud_key_unsaved">Телефону не удалось сохранить ключ</string>
+    <string name="cloud_key_other_address">Сохранённый ключ относится к %1$s и сюда не отправляется. Добавьте ключ для этого адреса</string>
+    <string name="cloud_key_paste">Вставить</string>
+    <string name="cloud_key_clear">Удалить</string>
+    <string name="cloud_test">Проверить</string>
+    <string name="cloud_test_detail">Отправляет секунду тишины, чтобы проверить ключ и модель</string>
+    <string name="cloud_testing">Проверка…</string>
+    <string name="cloud_test_works">Работает: %1$s, ответ за %2$d мс</string>
+    <string name="cloud_test_no_key">Сначала добавьте ключ API</string>
+    <string name="cloud_test_no_connection">Не удалось подключиться</string>
+    <string name="cloud_test_timeout">Ответ не пришёл вовремя</string>
+    <string name="cloud_test_unreadable">В ответе нет расшифровки</string>
+    <string name="cloud_translate_phone">С этими настройками «Переводить сказанное» работает на этом телефоне: в облако перевод уходит только с моделью, которая переводит, и языком диктовки Español</string>
+    <string name="keyboard_note_cloud_failed">Облако не справилось · распознал телефон</string>
+    <string name="keyboard_note_cloud_key_rejected">Ключ API отклонён · распознал телефон</string>
+    <string name="keyboard_note_cloud_no_key">Нет ключа API · распознал телефон</string>
+    <string name="keyboard_note_cloud_limit">Лимит облака исчерпан · распознал телефон</string>
+    <string name="keyboard_note_cloud_no_connection">Нет соединения · распознал телефон</string>
+    <string name="settings_privacy_line_cloud">Ваши диктовки отправляются в %1$s. То, что вы печатаете, остаётся на этом телефоне</string>
+    <string name="settings_privacy_cloud">Облачное распознавание выключено, пока вы не выберете его в разделе «Диктовка». Оно отправляет записанное аудио каждой диктовки, её язык, ваш словарь и слова, которые Hex выучил из ваших исправлений, выбранному вами провайдеру с вашим собственным ключом API. Провайдер обращается с ними по своей политике, даже если в остальной части этой страницы сказано, что они остаются на телефоне. Hex хранит ключ на этом телефоне в зашифрованном виде и не сохраняет аудио.</string>
+</resources>

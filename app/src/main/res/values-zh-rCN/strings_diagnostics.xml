@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="labs_troubleshooting">排查问题</string>
     <string name="diagnostics">诊断</string>
     <string name="diagnostics_detail">关于 Hex 在这台手机上运行情况的报告</string>
     <string name="diagnostics_contents">报告包含这台手机的型号、Android 版本、内存、处理器和振动支持，以及 Hex 的版本、设置、测试用时和上一次听写的用时。不含你输入或说过的内容，也不会发送。</string>
     <string name="diagnostics_check">检查这台手机</string>
     <string name="diagnostics_none">点按“检查这台手机”或运行一项测试来生成报告。</string>
     <string name="diagnostics_copy">复制报告</string>
+    <string name="diagnostics_typing">输入延迟</string>
+    <string name="diagnostics_typing_run">输入速度测试</string>
     <string name="diagnostics_speed">速度测试</string>
     <string name="diagnostics_speed_detail">用 Hex 的每种运行方式将内置的一段 11 秒英文音频各转写两次，可能需要几分钟。</string>
     <string name="diagnostics_run_app">在应用中运行</string>
