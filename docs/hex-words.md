@@ -7,7 +7,7 @@ Android. Any Hex can write one. Any Hex can open one. The person moves it themse
 Files, Messages, email, a USB stick, Nearby Share). Nothing is sent anywhere by Hex.
 
 This page is the whole contract. The three apps implement it separately and prove they agree
-with the shared cases in [`tests/fixtures/hex-words/`](../../tests/fixtures/hex-words/). Version 1
+with the shared cases in [`shared/hex-words/`](../shared/hex-words/). Version 1
 is frozen once this page merges: a change that a version 1 reader would misread needs a new
 `format` name, and anything else is a new `version` (see [Versions](#versions)).
 
@@ -35,7 +35,7 @@ is frozen once this page merges: a change that a version 1 reader would misread 
   already use, so the CSV stays as it is, beside this file.
 - **A person can read it.** Opened in a text editor, it says what it holds. That matters for a
   file people send to each other.
-- **It has a schema** ([`hex-words.schema.json`](../../tests/fixtures/hex-words/hex-words.schema.json))
+- **It has a schema** ([`hex-words.schema.json`](../shared/hex-words/hex-words.schema.json))
   that a writer's output is checked against. A property list would be Apple-only.
 - It is the same choice as the iPhone's typing configs (`.mhexconfig`). This is a different
   file, though: a typing config describes one phone's keyboard, every part of it needs evidence,
@@ -406,7 +406,7 @@ sent it.
 
 ## Shared cases
 
-[`tests/fixtures/hex-words/`](../../tests/fixtures/hex-words/) holds the cases each app's tests
+[`shared/hex-words/`](../shared/hex-words/) holds the cases each app's tests
 load. Each case's `name` says in a sentence what it checks.
 
 - **`read.json`**: about 50 files in `files/`, from a small one to hostile ones, each with the
@@ -427,12 +427,12 @@ keep them byte for byte without reformatting or re-encoding.
 
 How each app loads them:
 
-- **Desktop:** `include_str!("../../tests/fixtures/hex-words/read.json")` and the files by path,
+- **Desktop:** `include_str!("../shared/hex-words/read.json")` and the files by path,
   as `src/updater/protocol.rs` does with `tests/fixtures/release-protocol`.
 - **iPhone:** the folder as a resource of the `HEXMobileTests` target in `ios/project.yml`
-  (`- path: ../tests/fixtures/hex-words`, `type: folder`).
-- **Android:** `sourceSets["test"].resources.srcDir("../../tests/fixtures/hex-words")` in
-  `android/app/build.gradle.kts`.
+  (`- path: ../shared/hex-words`, `type: folder`).
+- **Android:** `sourceSets["test"].resources.srcDir("../shared/hex-words")` in
+  `app/build.gradle.kts`.
 
 A change to this page that changes any outcome changes the cases in the same pull request. All
 three apps must then pass them again.
