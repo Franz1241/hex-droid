@@ -1,5 +1,7 @@
 # On-device speech benchmark · Android 15
 
+See the [separate Mac CPU comparison](whisper-models.md) for the optional Whisper large-v3-turbo and large-v3 models, their memory budgets and estimates for a 10-second dictation.
+
 **Default: multilingual Whisper small Q5_1.** It made 15 word errors on 285 reference words in Hex’s short-dictation configuration, against 50 for the bundled tiny fallback. Small was also the most accurate in the equal full-context comparison. Base was lighter but made twice as many errors as the default. Parakeet was the fastest batch decoder, but used about four times the native memory. Android’s streaming service was excellent when it returned text, but had incomplete coverage.
 
 ## What ran
@@ -134,18 +136,32 @@ On an Apple silicon host ( armv8-a kernels, four threads) the decode before the 
 
 ## Automatic listens for the language
 
-With Labs › Automatic listens for the language on, Automatic chooses among up to three languages: the keyboard's first, then the phone's other languages Hex dictates, then the last one picked by hand. [hexspeech.cpp](../app/src/main/cpp/hexspeech.cpp) hands them to [whisper-language-choice.patch](../app/src/main/cpp/whisper-language-choice.patch). The patch runs whisper.cpp's detection step (the start token alone through the decoder) on the first window the decode encodes anyway, at the app's window, and takes a softmax over the candidates only. It keeps the keyboard's language unless another reaches **0.99 under 4 s of audio, or 0.95 from 4 s**. Bokmål counts Whisper's Nynorsk with it. whisper.cpp's own detection ("auto") encodes a second, full 30 s window first: 1,964 ms at 3 s on the host, against 3 ms here, and no more accurate.
+Automatic chooses among Dictation › Languages I use. [hexspeech.cpp](../app/src/main/cpp/hexspeech.cpp) hands them to [whisper-language-choice.patch](../app/src/main/cpp/whisper-language-choice.patch). The patch runs whisper.cpp's detection step (the start token alone through the decoder) on the first window the decode encodes anyway, at the app's window, and takes a softmax over the candidates only. `LanguageRule` ([LanguagesISpeak.kt](../app/src/main/java/com/hex/droid/speech/LanguagesISpeak.kt)) then takes **the most likely, a language past the first two counting half and, under 2 s of audio, the last one used counting double**. Bokmål counts Whisper's Nynorsk with it. whisper.cpp's own detection ("auto") encodes a second, full 30 s window first: 1,964 ms at 3 s on the host, against 3 ms here, and no more accurate.
 
-**The guard.** With `HEX_LANGS`, native.cpp decodes each clip once per other language listed, with Automatic choosing between the clip's own language (the keyboard's) and that one, as the app does. It stops at the first token, since the language is chosen before it. `score.py` exits 1, naming the pair, if any clip changes language. From the folder holding `wavs/`, with `all.list` the corpus's and long.tsv's two-column lists together:
+**The guard.** With `HEX_LANGS`, native.cpp decodes each clip once per other language listed, with Automatic choosing between the clip's own language and that one, the last one used, as the app does. It stops at the first token, since the language is chosen before it. `score.py` exits 1, naming the pair, if any other clip changes language than the one below. From the folder holding `wavs/`, with `all.list` the corpus's and long.tsv's two-column lists together:
 
     HEX_APP=1 HEX_LANGS=en,es,de,no,fr,it,nl,pt,pl,ru ./whisperbench models/small.bin 4 all.list > results/switch.tsv
     python3 benchmark/score.py results
 
-On an Apple silicon host ( armv8-a kernels, four threads, nice 19), 630 of 630 pairs kept the clip's language: the 40 clips and the 30 long ones, each against the nine other languages. The highest probability another language reached was 0.62 (clip 38, Norwegian, against German). With one language, the same build decodes byte for byte as one without the patch: the 70 clips at the app's window and the 30 long ones at the full window.
+On an Apple silicon host ( armv8-a kernels, four threads, nice 19), 629 of 630 pairs kept the clip's language: the 40 clips and the 30 long ones, each against the nine other languages. The one that didn't is clip 38, Norwegian under music, which Whisper finds 59% German; score.py knows that pair and fails on any other. With one language, the same build decodes byte for byte as one without the patch: the 70 clips at the app's window and the 30 long ones at the full window.
 
 **With a prompt.** `HEX_CANDIDATES=es` (with `HEX_APP`) decodes each clip as the app does with the lab on, choosing among the clip's own language and those listed, including the decode again without the prompt (A prompt on a short clip): it chooses the same way, since the choice reads only the audio. Run the prompted list with it, and score.py's prompted check must still pass.
 
-**How the threshold was chosen.** The test set was 2,466 cuts of synthetic macOS voices in 14 languages:
+**Why the most likely, and not the keyboard's.** Hex used to keep the keyboard's language unless another reached 0.99 under 4 s, or 0.95 from 4 s. That never left the keyboard's language wrongly (the table below), but it missed 12–24% of the dictations in another language at 1.5–3 s, and a miss isn't a harmless one: told `en`, Whisper writes Spanish speech as fluent English though its task is transcribe. "Mañana te llamo a las cinco." comes out "Tomorrow I'll call you at 5.", "Sí, claro." "Yes, of course." So a wrong switch and a missed one cost the same, and the rule that makes fewest of both is the most likely language.
+
+Measured on an Apple silicon host (the app's window, small Q5_1; 618 clips of six macOS voices each reading ten everyday sentences in Spanish and in English, whole, whole over brown noise, and cut at 1, 1.5, 2 and 3 s; with Portuguese and French, four voices each, 880; not in the repository):
+
+| Written in the wrong language | Keyboard's kept (0.99 / 0.95) | Most likely | The rule, last used right / wrong |
+|---|---|---|---|
+| Spanish, English keyboard, of 303 | 145 | 5 | 4 / 6 |
+| English, Spanish keyboard, of 315 | 18 | 0 | 0 / 0 |
+| Spanish among all four, English keyboard, of 303 | 154 | 9 | 5 / 9 |
+| All four, English keyboard, of 880 | 322 | 33 | 33 / 48 |
+| Spanish and English on the bundled tiny model, English keyboard, of 618 | 169 | 10 | 4 / 15 |
+
+On small, every one of the rule's Spanish and English misses is under 1.6 s. The half for a third language helps Spanish a little and costs Portuguese and French under 2.2 s; it is there because the first two are what the person mostly speaks. Decoding the 120 whole Spanish clips as the app does wrote 80 of them in English told `en`, as an English phone's Automatic was, 19 with the old rule (English keyboard, Portuguese a third candidate) and 1 with this one (English last used, Portuguese and French too). Custom words as the prompt, all English names, left all 60 Spanish clips told `es` in Spanish. **The limit is the model:** three Spanish voices reading the English sentences, a far stronger accent than most people's, were heard as Spanish in 79 of 154 clips, at every length, and no rule on these probabilities tells those apart.
+
+**What the earlier thresholds rested on.** The test set was 2,466 cuts of synthetic macOS voices in 14 languages:
 - the same ten everyday sentences in Spanish, German, Norwegian, Italian, Portuguese, Dutch and French, two voices each where macOS has two;
 - the 40 clips' English, Spanish, German and Norwegian;
 - the earlier Portuguese, Czech, Danish, Polish, Russian, Swedish and Ukrainian corpora;
@@ -162,14 +178,14 @@ Each cut starts at a sentence, runs on through the next ones and stops at 1.5, 2
 | 5 s | 448 | 2.8 / 6.1 ms | 0 / 0 | 99.1% / 97.9% | 0, 93.4% | 0.561 |
 | 10 s | 1152 | 3.7 / 8.1 ms | 0 / 0 | 99.5% / 99.0% | 0, 96.7% | 0.221 |
 
-The thresholds sit above the highest wrong-language probability at each length.
+The thresholds sat above the highest wrong-language probability at each length.
 - **Hardest to catch short:** Norwegian (51% at 2 s, 100% from 5 s), then German, Dutch and Portuguese (75–77% at 2 s).
 - **Hardest pair:** a Spanish keyboard with Portuguese speech.
 - **Bokmål:** without the Nynorsk merge, 8 of 25 two-second Norwegian dictations on a Norwegian keyboard went to English at 0.9. With it, all 25 stay Norwegian against each of the nine others, at every length. Whisper's own unrestricted detection called only 7 to 9 of 25 three-second Norwegian clips Norwegian, mostly Nynorsk.
 - **Danish and Swedish** are never candidates; their speech went to Norwegian for an English keyboard in 0 to 1 of 20 cuts.
 - **Dutch full of English words:** a Dutch keyboard never switched to English.
 
-These are synthetic voices, so the lab stays off by default until real dictations and Diagnostics' Last dictation lines confirm them.
+These are synthetic voices: real dictations and Diagnostics' Last dictation lines still have to confirm both tables.
 
 ## Sources and licences
 

@@ -60,6 +60,16 @@ static bool again(whisper_context *ctx, whisper_state *state, const std::string 
     return false;
 }
 #endif
+#if !defined(PARAKEET) && !defined(TRANSCRIBE)
+// LanguageRule.choose (LanguagesISpeak.kt): the most likely, a language past the first two counting half and, under 2 s, the
+// one last used twice.
+struct Rule { int last; int count; };
+static int choose(const float *p, int n, void *user) {
+    const Rule &r=*static_cast<Rule *>(user); int best=0; float most=-1;
+    for (int i=0;i<n;i++) { const float w=p[i]*(i<2?1.0f:0.5f)*(r.count<2*16000&&i==r.last?2.0f:1.0f); if (w>most) { best=i; most=w; } }
+    return best;
+}
+#endif
 int main(int argc, char **argv) {
     if (argc != 4) return 2; // model path, thread count, list: id, language and (Whisper) an optional prompt per line
     std::string model=argv[1]; int threads=atoi(argv[2]);
@@ -80,7 +90,9 @@ int main(int argc, char **argv) {
     if (transcribe_open(model.c_str(),&lp,&sp,&ctx)!=TRANSCRIBE_OK) ctx=nullptr;
 #else
     auto opts=whisper_context_default_params();opts.use_gpu=false;
-    auto ctx=whisper_init_from_file_with_params(model.c_str(),opts);
+    const bool large=getenv("HEX_APP") && !std::strcmp(getenv("HEX_APP"),"large");
+    auto ctx=large ? whisper_init_from_file_with_params_no_state(model.c_str(),opts)
+                   : whisper_init_from_file_with_params(model.c_str(),opts);
 #endif
     if (!ctx) return 3;
     auto load=ms(CLOCK_MONOTONIC)-start;
@@ -115,7 +127,8 @@ int main(int argc, char **argv) {
         if (transcribe_run(ctx,audio.data(),(int)audio.size(),&rp)!=TRANSCRIBE_OK) return 6;
         text=transcribe_full_text(ctx);
 #else
-        auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+        auto p=whisper_full_default_params(getenv("HEX_BEAM_5") ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+        if (getenv("HEX_BEAM_5")) p.beam_search.beam_size=5;
         if (getenv("HEX_SHORT_WINDOW") && audio.size() <= 8*16000) p.audio_ctx=512;
         p.n_threads=threads;p.language=lang.c_str();p.no_context=true;p.no_timestamps=true;p.suppress_nst=true;
         if (getenv("HEX_APP") && audio.size()>30*16000) p.no_timestamps=false; // the app's long-audio decode
@@ -124,20 +137,24 @@ int main(int argc, char **argv) {
         // HEX_APP: the downloaded model exactly as app/src/main/cpp/hexspeech.cpp decodes it (the window sized to the
         // speech: up to 8 s plus 192 frames, at most 512, longer plus 640 until the full 1500; the token cap, one retry
         // at 0.2, a fresh state per clip). HEX_APP=full keeps Whisper's full window past 8 s, for the long-clip check.
+        // HEX_APP=large keeps the full window at every length. HEX_BEAM_5 is an experimental comparison only.
         const char *appv=getenv("HEX_APP"); const bool app=appv!=nullptr; const int count=(int)audio.size();
         if (app) {
             const int speech=(int)std::ceil(count*50.0/16000);
             const int frames=count<=8*16000?std::min(512,(speech+192+63)/64*64):std::strcmp(appv,"full")?(speech+640+63)/64*64:1500;
-            if (frames<1500) p.audio_ctx=frames;
+            if (std::strcmp(appv,"large") && frames<1500) p.audio_ctx=frames;
             p.max_tokens=std::min(220,(int)std::ceil(std::min(count,30*16000)*15.0/16000)+16);
             p.greedy.best_of=1;p.temperature=-0.8f;p.temperature_inc=1.0f;
+            // Two transcribe.cpp defaults to compare in whisper.cpp. Its fallback tests and token cap still differ.
+            if (getenv("HEX_SEGMENTS_LADDER")) {
+                p.no_timestamps=false;p.temperature=0.0f;p.temperature_inc=0.2f;
+            }
         }
         // HEX_LANGS=en,es,... (with HEX_APP): the guard for Labs › Automatic listens for the language. The clip is decoded once
-        // per other language listed, with Automatic choosing between the clip's own (the keyboard's) and that one exactly as
-        // hexspeech.cpp asks whisper-language-choice.patch (Nynorsk counted with Bokmål; a switch at 99% under 4 s of audio,
-        // 95% from 4 s), stopping at the first token, since the language is chosen before it. Instead of the clip's line,
-        // one per pair: id, the clip's language, the other, the language chosen and the other's probability. score.py fails
-        // on any switch (README, Automatic listens for the language).
+        // per other language listed, with Automatic choosing between the clip's own and that one, the one last used (the worst
+        // case), as the app does (Nynorsk counted with Bokmål), stopping at the first token, since the language is chosen
+        // before it. Instead of the clip's line, one per pair: id, the clip's language, the other, the language chosen and
+        // the other's probability. score.py fails on a switch (README, Automatic listens for the language).
         if (const char *langs=getenv("HEX_LANGS"); langs && app) {
             std::string all=langs; all+=",";
             for (size_t at=0,comma; (comma=all.find(',',at))!=std::string::npos; at=comma+1) {
@@ -146,7 +163,8 @@ int main(int argc, char **argv) {
                 for (const std::string &c:{lang,other}) { for (const char *a:{c.c_str(),c=="no"?"nn":nullptr}) if (a&&whisper_lang_id(a)>=0) { ids.push_back(whisper_lang_id(a)); of.push_back(k); } ++k; }
                 auto q=p; q.max_tokens=1; q.temperature_inc=0.0f;
                 whisper_state *s=whisper_init_state(ctx);
-                hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,-1);
+                Rule rule{1,count};
+                hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),choose,&rule,-1);
                 if (whisper_full_with_state(ctx,s,q,audio.data(),count)!=0) return 6;
                 float pr[2]={-1,-1}; int64_t us=0; const int chosen=hex_whisper_state_language(s,pr,2,&us);
                 whisper_free_state(s);
@@ -154,20 +172,20 @@ int main(int argc, char **argv) {
             }
             continue;
         }
-        // HEX_CANDIDATES=es,... (with HEX_APP): the app's decode with Labs › Automatic listens for the language choosing among
-        // the clip's own language (the keyboard's) and those listed, at most three, as hexspeech.cpp asks it, the decode
-        // without the prompt below included. The clip's line as usual.
+        // HEX_CANDIDATES=es,... (with HEX_APP): the app's decode with Automatic choosing among the clip's listed language, which
+        // is also the last one used, and those here, the decode without the prompt below included. The clip's line as usual.
         std::vector<int> ids,of;
         if (const char *cands=getenv("HEX_CANDIDATES"); cands && app) {
             std::string all=lang+","+cands+","; std::vector<std::string> seen;
-            for (size_t at=0,comma; seen.size()<3 && (comma=all.find(',',at))!=std::string::npos; at=comma+1) {
+            for (size_t at=0,comma; (comma=all.find(',',at))!=std::string::npos; at=comma+1) {
                 const std::string c=all.substr(at,comma-at); if (c.empty()||std::find(seen.begin(),seen.end(),c)!=seen.end()) continue;
                 for (const char *a:{c.c_str(),c=="no"?"nn":nullptr}) if (a&&whisper_lang_id(a)>=0) { ids.push_back(whisper_lang_id(a)); of.push_back((int)seen.size()); }
                 seen.push_back(c);
             }
             if (seen.size()<2) ids.clear();
         }
-        auto listen=[&](whisper_state *s){ if (!ids.empty()) hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,-1); };
+        Rule rule{0,count};
+        auto listen=[&](whisper_state *s){ if (!ids.empty()) hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),choose,&rule,-1); };
         whisper_state *state=app?whisper_init_state(ctx):nullptr;
         if (app) listen(state);
         if (app?whisper_full_with_state(ctx,state,p,audio.data(),count)!=0:whisper_full(ctx,p,audio.data(),count)!=0) return 6;

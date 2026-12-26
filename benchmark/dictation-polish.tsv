@@ -1,0 +1,23 @@
+id	lang	voice	wpm	snr_db	reference
+en1	en	Moira	161	clean	Um, I left the door open.
+en2	en	Karen	170	clean	Can you call Daniel at three thirty?
+en3	en	Daniel	176	clean	I, I need twelve tickets for Friday.
+en4	en	Karen	172	clean	Hello, Ana. Are you still in Madrid?
+es1	es	Paulina	165	clean	Eh, necesito dos entradas para mañana.
+es2	es	Mónica	177	clean	¿Puedes llamar a Daniel a las tres y media?
+es3	es	Paulina	170	clean	Yo, yo tengo veintitrés mensajes de María.
+es4	es	Mónica	175	clean	Hola, Ana. ¿Sigues en Madrid?
+es5	es	Mónica	164	clean	Buenos días, Daniel. Ya terminé el informe. ¿Puedes revisarlo antes de la reunión? Gracias.
+en5	en	Karen	173	clean	Good morning, Daniel. I finished the report. Can you check it before the meeting? Thanks.
+es6	es	Paulina	178	clean	Primero vamos al banco y después a la oficina. Si llegamos temprano, podemos tomar un café. ¿Qué te parece?
+en6	en	Daniel	181	clean	First we go to the bank and then to the office. If we get there early, we can have coffee. What do you think?
+es7	es	Mónica	173	clean	No sé si podemos ir mañana. De todas maneras, voy a llamar a María. Avísame cuando llegues.
+en7	en	Moira	175	clean	I don't know if we can go tomorrow. Anyway, I'm going to call Maria. Let me know when you arrive.
+es8	es	Paulina	198	clean	buenos días daniel ya terminé el informe puedes revisarlo antes de la reunión gracias
+en8	en	Karen	195	clean	good morning daniel i finished the report can you check it before the meeting thanks
+es9	es	Mónica	192	clean	no sé si podemos ir mañana de todas maneras voy a llamar a maría avísame cuando llegues
+en9	en	Moira	196	clean	i don't know if we can go tomorrow anyway i'm going to call maria let me know when you arrive
+pt1	pt	Luciana	175	clean	Bom dia Daniel. Já terminei o relatório. Você pode revisar antes da reunião? Obrigado.
+fr1	fr	Jacques	175	clean	Bonjour Daniel. J'ai fini le rapport. Tu peux le vérifier avant la réunion ? Merci.
+pt2	pt	Luciana	190	clean	não sei se podemos ir amanhã de qualquer maneira vou ligar para a Maria me avise quando chegar
+fr2	fr	Jacques	190	clean	je ne sais pas si on peut y aller demain de toute façon je vais appeler Marie dis-moi quand tu arrives

@@ -5,6 +5,12 @@
 #include <android/log.h>
 #endif
 #include <ggml-cpu.h>
+#ifdef HEX_NPU
+#include <ggml-hexagon.h>
+#include "npu/session.h"
+bool hex_npu_worker(); // npu/hexnpu.cpp
+void hex_npu_setup();
+#endif
 #include <whisper.h>
 
 #include <sched.h>
@@ -25,6 +31,9 @@
 
 // The model stays loaded between dictations (SpeechModel.kt owns it and frees it when idle), so a
 // dictation pays only for its own audio. Load, decode, threadPool and free are called under one lock.
+// Built twice: libhexspeech.so, and with HEX_NPU libhexnpu.so, whose models have their encoder on the phone's NPU. That
+// one loads a single model in its process's life, and only in the NPU's own process; its free frees nothing, as the
+// process's end is what ends its session with the DSP (npu/session.h).
 
 // A model's thread pool (Whisper.threadPool): ggml's worker threads made once and reused for every graph, where by
 // default ggml starts and joins a new pool for each one, every encoder pass and every decoded token. Dictation keeps one
@@ -42,9 +51,15 @@ static void drop_pool(whisper_context *ctx) {
     pools.erase(found);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstring file) {
+Java_com_hex_droid_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstring file, jboolean weights_only) {
     try {
-#ifdef NDEBUG
+#ifdef HEX_NPU
+        std::lock_guard<std::mutex> session(hex_npu::mutex);
+        if (!file || !hex_npu::begin(hex_npu_worker())) return 0;
+        // From here every way out says what came of the one load: a context, or FAILED.
+        struct Opened { whisper_context *ctx = nullptr; ~Opened() { hex_npu::opened(ctx); } } came;
+        hex_npu_setup();
+#elif defined(NDEBUG)
         // whisper.cpp also installs this callback for ggml. Set it before either engine starts.
         static const bool quiet = [] {
             whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);
@@ -53,16 +68,24 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
         (void)quiet;
 #endif
         auto options = whisper_context_default_params();
+#ifdef HEX_NPU
+        // The encoder and what it leaves for the decoder on the NPU, the decoder on the processor.
+        options.use_gpu = options.hex_decoder_on_cpu = true;
+#else
         options.use_gpu = false;
+#endif
         whisper_context *ctx = nullptr;
         if (file) {
             const char *path = env->GetStringUTFChars(file, nullptr);
             if (!path) return 0;
             try {
-                ctx = whisper_init_from_file_with_params(path, options);
+                // A large model's default state alone reserves hundreds of MB. decode() uses a separate,
+                // fresh state for every recording, so the larger downloads need only the weights here.
+                ctx = weights_only ? whisper_init_from_file_with_params_no_state(path, options)
+                                   : whisper_init_from_file_with_params(path, options);
             } catch (...) {
-                env->ReleaseStringUTFChars(file, path);
-                return 0;
+                // A failed model initialization can still have opened the DSP session, which stays as it is.
+                ctx = nullptr;
             }
             env->ReleaseStringUTFChars(file, path);
         } else {
@@ -77,7 +100,10 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
             ctx = whisper_init_from_buffer_with_params(data, AAsset_getLength(model.get()), options);
         }
 #ifndef NDEBUG
-        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", file ? "small" : "tiny", ctx ? "loaded" : "failed");
+        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", file ? "downloaded" : "tiny", ctx ? "loaded" : "failed");
+#endif
+#ifdef HEX_NPU
+        came.ctx = ctx;
 #endif
         return reinterpret_cast<jlong>(ctx);
     } catch (...) {
@@ -86,10 +112,19 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_ly_anoma_hex_speech_Whisper_free(JNIEnv *, jobject, jlong ctx) {
+Java_com_hex_droid_speech_Whisper_free(JNIEnv *, jobject, jlong ctx) {
     try {
+#ifdef HEX_NPU
+        // Nothing is unmapped, freed or closed: this only ends the model's use. The caller ends the process, and the
+        // kernel takes the DSP's side down before the memory (npu/session.h). The pool's threads are the processor's.
+        std::lock_guard<std::mutex> session(hex_npu::mutex);
+        if (!ctx || hex_npu::owner != reinterpret_cast<whisper_context *>(ctx)) return;
+        hex_npu::end();
+        if (!hex_npu::broken()) drop_pool(reinterpret_cast<whisper_context *>(ctx));
+#else
         drop_pool(reinterpret_cast<whisper_context *>(ctx));
         whisper_free(reinterpret_cast<whisper_context *>(ctx));
+#endif
 #ifndef NDEBUG
         __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "model freed");
 #endif
@@ -102,7 +137,7 @@ Java_ly_anoma_hex_speech_Whisper_free(JNIEnv *, jobject, jlong ctx) {
 static std::atomic<jlong> abandoned{0};
 
 extern "C" JNIEXPORT void JNICALL
-Java_ly_anoma_hex_speech_Whisper_abort(JNIEnv *, jobject, jlong job) { abandoned.store(job); }
+Java_com_hex_droid_speech_Whisper_abort(JNIEnv *, jobject, jlong job) { abandoned.store(job); }
 
 // A bit per core in [set].
 static jlong core_bits(const cpu_set_t &set) {
@@ -112,8 +147,9 @@ static jlong core_bits(const cpu_set_t &set) {
 }
 
 // [fast]'s cores, or 0 when they are fewer than the pool has threads: sharing them is slower than letting the kernel
-// place the threads, as before. Also 0 when the kernel won't pin this thread to exactly them (tried, read back and put
-// back here), so a pool is either pinned to what Labs › Diagnostics reports or not pinned at all. The fast cores are
+// place the threads, as before. The kernel may allow only some of them (tried, read back and put back here): a Galaxy S24
+// Ultra keeps its strongest core, cpu 7, for the app in front, so a keyboard gets five of six. The pool is then kept on
+// those, while they are enough for its threads, and Labs › Diagnostics reports those; else 0. The fast cores are
 // asked for whichever cores this thread may run on now: HyperOS narrows the UI thread to cpu 4-6 while a touch is boosted
 // (Xiaomi 13T Pro, MT6985, #3037) and threads started then keep that, so intersecting with it left 3 of 4 fast cores
 // and the pool unpinned. sched_setaffinity widens it again where the cpuset allows; the read-back checks that.
@@ -132,11 +168,11 @@ static jlong pool_mask(jlong fast, int threads) {
     if (cores < threads) return 0;
     // Never mutate the Android UI/main thread's CPU affinity.
     if (gettid() == getpid()) return (core_bits(allowed) & usable) == usable ? usable : 0;
-    bool pinned = sched_setaffinity(0, sizeof(wanted), &wanted) == 0;
     cpu_set_t got;
-    if (pinned) pinned = sched_getaffinity(0, sizeof(got), &got) == 0 && core_bits(got) == usable;
+    CPU_ZERO(&got);
+    if (sched_setaffinity(0, sizeof(wanted), &wanted) == 0 && sched_getaffinity(0, sizeof(got), &got) != 0) CPU_ZERO(&got);
     sched_setaffinity(0, sizeof(allowed), &allowed);
-    return pinned ? usable : 0;
+    return (core_bits(got) & ~usable) == 0 && CPU_COUNT(&got) >= threads ? core_bits(got) : 0;
 }
 
 // The threads an unpinned pool gets: its workers inherit this thread's cores, and more spinning workers than cores
@@ -149,13 +185,13 @@ static int unpinned_threads(int threads) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_ly_anoma_hex_speech_Whisper_usableCores(JNIEnv *, jobject, jlong fast, jint threads) {
+Java_com_hex_droid_speech_Whisper_usableCores(JNIEnv *, jobject, jlong fast, jint threads) {
     try { return pool_mask(fast, threads); } catch (...) { return 0; }
 }
 
 // The cores the model's pool is kept on: -1 for no pool, 0 for any core.
 extern "C" JNIEXPORT jlong JNICALL
-Java_ly_anoma_hex_speech_Whisper_poolCores(JNIEnv *, jobject, jlong handle) {
+Java_com_hex_droid_speech_Whisper_poolCores(JNIEnv *, jobject, jlong handle) {
     try {
         std::lock_guard<std::mutex> hold(pools_lock);
         auto found = pools.find(reinterpret_cast<whisper_context *>(handle));
@@ -170,9 +206,13 @@ Java_ly_anoma_hex_speech_Whisper_poolCores(JNIEnv *, jobject, jlong handle) {
 // and the paused start differ. [fast] has a bit per core to keep them on (0: no restriction); a short encode then stays
 // off the little ones instead of being one of them.
 extern "C" JNIEXPORT jboolean JNICALL
-Java_ly_anoma_hex_speech_Whisper_threadPool(JNIEnv *, jobject, jlong handle, jint threads, jlong fast) {
+Java_com_hex_droid_speech_Whisper_threadPool(JNIEnv *, jobject, jlong handle, jint threads, jlong fast) {
     try {
         auto ctx = reinterpret_cast<whisper_context *>(handle);
+#ifdef HEX_NPU
+        std::lock_guard<std::mutex> session(hex_npu::mutex);
+        if (!hex_npu::usable(ctx)) return false;
+#endif
         if (!ctx || gettid() == getpid()) return false;
         const jlong mask = threads > 0 ? pool_mask(fast, threads) : 0;
         if (threads > 0 && mask == 0) threads = unpinned_threads(threads);
@@ -210,7 +250,7 @@ Java_ly_anoma_hex_speech_Whisper_threadPool(JNIEnv *, jobject, jlong handle, jin
 static jlong last[10];
 
 extern "C" JNIEXPORT jlongArray JNICALL
-Java_ly_anoma_hex_speech_Whisper_timings(JNIEnv *env, jobject) {
+Java_com_hex_droid_speech_Whisper_timings(JNIEnv *env, jobject) {
     try {
         auto result = env->NewLongArray(10);
         if (result) env->SetLongArrayRegion(result, 0, 10, last);
@@ -297,10 +337,10 @@ static jlong againWhy(whisper_context *ctx, whisper_state *state, const std::str
 
 // The name of the file this code was loaded from (libhexspeech.so, or another build of it), for Labs › Diagnostics.
 extern "C" JNIEXPORT jstring JNICALL
-Java_ly_anoma_hex_speech_Whisper_library(JNIEnv *env, jobject) {
+Java_com_hex_droid_speech_Whisper_library(JNIEnv *env, jobject) {
     try {
         Dl_info info{};
-        if (!dladdr(reinterpret_cast<void *>(&Java_ly_anoma_hex_speech_Whisper_library), &info) || !info.dli_fname) return nullptr;
+        if (!dladdr(reinterpret_cast<void *>(&Java_com_hex_droid_speech_Whisper_library), &info) || !info.dli_fname) return nullptr;
         const char *name = std::strrchr(info.dli_fname, '/');
         return env->NewStringUTF(name ? name + 1 : info.dli_fname);
     } catch (...) {
@@ -308,17 +348,40 @@ Java_ly_anoma_hex_speech_Whisper_library(JNIEnv *env, jobject) {
     }
 }
 
-// What the last decode chose with Labs › Automatic listens for the language: the candidate it wrote in (0, the keyboard's
-// language, 1 or 2; -1 when it had one language, so nothing was chosen), the choice's microseconds, then each candidate's
-// probability among them in millionths (-1 past the last). Written by decode and read by language, both under
-// SpeechModel's lock.
-static jlong chosen[5] = {-1, 0, -1, -1, -1};
+// The most languages Automatic chooses among: more than Hex dictates in. The patch has no limit of its own (one decoder
+// step gives every language's probability); this only sizes the arrays below.
+constexpr int kLanguages = 24;
+
+// What the last decode chose when Automatic had several languages to choose among: the candidate it wrote in (-1 when it
+// had one language, so nothing was chosen), the choice's microseconds, then each candidate's probability among them in
+// millionths (-1 past the last). Written by decode and read by language, both under SpeechModel's lock.
+static jlong chosen[2 + kLanguages] = {-1};
+
+// Asks LanguageRule.choose (LanguagesISpeak.kt), where the rule and its tests are, which candidate to write in. The patch
+// calls it on the thread that called decode, so [env] is that thread's. -1 (the most probable) with no rule or if it throws.
+struct Rule { JNIEnv *env; jobject rule; jint samples; };
+static int choose(const float *p, int n, void *user) {
+    auto [env, rule, samples] = *static_cast<Rule *>(user);
+    if (!rule) return -1;
+    jint which = -1;
+    auto type = env->GetObjectClass(rule);
+    auto method = env->GetMethodID(type, "choose", "([FI)I");
+    auto probabilities = method ? env->NewFloatArray(n) : nullptr;
+    if (probabilities) {
+        env->SetFloatArrayRegion(probabilities, 0, n, p);
+        which = env->CallIntMethod(rule, method, probabilities, samples);
+    }
+    if (env->ExceptionCheck()) { env->ExceptionClear(); which = -1; }
+    if (probabilities) env->DeleteLocalRef(probabilities);
+    env->DeleteLocalRef(type);
+    return which;
+}
 
 extern "C" JNIEXPORT jlongArray JNICALL
-Java_ly_anoma_hex_speech_Whisper_language(JNIEnv *env, jobject) {
+Java_com_hex_droid_speech_Whisper_language(JNIEnv *env, jobject) {
     try {
-        auto result = env->NewLongArray(5);
-        if (result) env->SetLongArrayRegion(result, 0, 5, chosen);
+        auto result = env->NewLongArray(2 + kLanguages);
+        if (result) env->SetLongArrayRegion(result, 0, 2 + kLanguages, chosen);
         return result;
     } catch (...) {
         return nullptr;
@@ -326,11 +389,15 @@ Java_ly_anoma_hex_speech_Whisper_language(JNIEnv *env, jobject) {
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboolean small, jshortArray samples,
-                                         jint count, jint threads, jstring language, jboolean translate, jstring prompt,
-                                         jlong job) {
+Java_com_hex_droid_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboolean small, jshortArray samples,
+                                         jint count, jint threads, jstring language, jboolean translate, jobjectArray prompts,
+                                         jlong job, jobject rule) {
     try {
     auto ctx = reinterpret_cast<whisper_context *>(handle);
+#ifdef HEX_NPU
+    std::lock_guard<std::mutex> session(hex_npu::mutex);
+    if (!hex_npu::usable(ctx)) return nullptr;
+#endif
     if (!ctx || !samples || count < 1 || count > env->GetArrayLength(samples)) return nullptr;
     std::vector<float> pcm(count);
     jshort page[2048];
@@ -343,14 +410,14 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     // Dictation asks for at most 4; Labs › Diagnostics also tries 6.
     params.n_threads = std::clamp<int>(threads, 1, 8);
-    // The dictation language, or the languages Labs › Automatic listens for the language chooses among, comma-separated,
-    // the keyboard's first (at most three of Hex's: "en,es,no").
+    // The dictation language, or the languages Automatic chooses among, comma-separated ("en,es,pt,fr"); [rule] then
+    // chooses.
     const char *code = env->GetStringUTFChars(language, nullptr);
     if (!code) return nullptr;
     std::string codes(code);
     env->ReleaseStringUTFChars(language, code);
     std::vector<std::string> languages;
-    for (size_t at = 0; languages.size() < 3;) {
+    for (size_t at = 0; languages.size() < kLanguages;) {
         const size_t comma = std::min(codes.find(',', at), codes.size());
         languages.push_back(codes.substr(at, comma - at));
         if (comma == codes.size()) break;
@@ -358,22 +425,27 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     }
     params.language = languages[0].c_str();
     params.translate = translate;
-    // Custom vocabulary as Whisper's initial prompt biases its spelling of those names.
-    std::string hint;
-    if (prompt) {
+    // Keep previous text separate from the language decision. Fixed-language decoding takes the
+    // usual initial_prompt. Automatic installs only its chosen candidate's tokens, after detection.
+    std::vector<std::string> hints(languages.size());
+    if (prompts && env->GetArrayLength(prompts) != static_cast<jsize>(languages.size())) return nullptr;
+    for (size_t i = 0; prompts && i < languages.size(); ++i) {
+        auto prompt = static_cast<jstring>(env->GetObjectArrayElement(prompts, i));
+        if (!prompt) continue;
         const char *chars = env->GetStringUTFChars(prompt, nullptr);
         if (!chars) return nullptr;
-        hint = chars;
+        hints[i] = chars;
         env->ReleaseStringUTFChars(prompt, chars);
+        env->DeleteLocalRef(prompt);
     }
-    if (!hint.empty()) params.initial_prompt = hint.c_str();
+    if (languages.size() == 1 && !hints[0].empty()) params.initial_prompt = hints[0].c_str();
     // The encoder's window, in 20 ms frames: up to 8 s of speech, the speech plus 3.84 s (192 frames),
     // at most the measured 512; the 40-clip benchmark kept the same word errors at 27% less time.
     // Longer, the speech plus 12.8 s (640 frames), rounded up to 64, until that reaches Whisper's full
     // 1500 (about 16.7 s and more). On 53 long clips in six languages (8.5-30 s) that margin made no clip
     // worse than the full window; at 576 and less clips start to lose words, so don't lower it without
-    // rerunning the long-clip check (benchmark/README.md). The bundled tiny model keeps the full window;
-    // shortened, it repeats itself.
+    // rerunning the long-clip check (benchmark/README.md). Tiny and both large-v3 models keep the full
+    // window. Shortening can make the same sentence repeat to the token limit (docs/handy.md).
     if (small) {
         const int speech = static_cast<int>(std::ceil(count * 50.0 / 16000));
         const int frames = count <= 8 * 16000 ? std::min(512, (speech + 192 + 63) / 64 * 64) : (speech + 640 + 63) / 64 * 64;
@@ -408,12 +480,19 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     // still reads, so a short dictation after a long one could come out differently (even in another language).
     std::unique_ptr<whisper_state, decltype(&whisper_free_state)> state(whisper_init_state(ctx), whisper_free_state);
     if (!state) return nullptr;
-    // Labs › Automatic listens for the language: with more than one candidate, whisper-language-choice.patch reads the
-    // language from this decode's own first window (one decoder step, about 3 ms on the host, where whisper.cpp's own
-    // detection encodes a second, full window: about 2 s) and keeps the keyboard's unless another is at least 99% likely
-    // among them, or 95% from 4 s of audio. On 2,466 cuts of 1.5-10 s in 14 languages the most a wrong language reached
-    // was 0.98 below 3 s, 0.90 at 4 s and 0.56 from 5 s (benchmark/README.md). Whisper calls short Bokmål Nynorsk, so
-    // "no" counts both; Danish is never a candidate. Only Spanish is translated; the others are transcribed.
+#ifdef HEX_NPU
+    // After [state], so it runs first, also while an exception from a failed or lost DSP unwinds: the state's buffers are
+    // shared with the DSP, which may still be using them, and stay as they are (npu/session.h).
+    struct LeftAlone {
+        std::unique_ptr<whisper_state, decltype(&whisper_free_state)> &state;
+        ~LeftAlone() { if (hex_npu::broken()) (void)state.release(); }
+    } left_alone{state};
+#endif
+    // With more than one candidate, whisper-language-choice.patch reads the language from this decode's own first window
+    // (one decoder step, about 3 ms on the host, where whisper.cpp's own detection encodes a second, full window: about
+    // 2 s) and [rule] chooses. Naming the wrong one isn't harmless: told "en", Whisper writes Spanish speech as fluent
+    // English though it was asked to transcribe (benchmark/README.md). Whisper calls short Bokmål Nynorsk, so "no" counts
+    // both; Danish is never a candidate. Only Spanish is translated; the others are transcribed.
     std::vector<int> ids, of;
     for (size_t i = 0; languages.size() > 1 && i < languages.size(); ++i) {
         for (const char *alias : {languages[i].c_str(), languages[i] == "no" ? "nn" : nullptr}) {
@@ -421,11 +500,17 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
             if (id >= 0) { ids.push_back(id); of.push_back(static_cast<int>(i)); }
         }
     }
+    Rule asked{env, rule, count};
     const auto listen = [&](whisper_state *s) {
         if (!ids.empty()) hex_whisper_state_set_languages(s, ids.data(), of.data(), static_cast<int>(ids.size()),
-                                                          count < 4 * 16000 ? 0.99f : 0.95f, translate ? whisper_lang_id("es") : -1);
+                                                          choose, &asked, translate ? whisper_lang_id("es") : -1);
     };
     listen(state.get());
+    if (!ids.empty()) {
+        for (size_t i = 0; i < hints.size(); ++i) {
+            if (!hints[i].empty()) hex_whisper_state_set_prompt(state.get(), i, hints[i].c_str());
+        }
+    }
     ggml_threadpool *pool = nullptr;
     jlong mask = 0;
     {
@@ -470,7 +555,10 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     // runs once more without the prompt, in a fresh state, and that text is used: the dictation as it would have come out
     // with no words added. Free the first state before allocating the retry state so two states never coexist in memory.
     jlong again_us = 0;
-    const jlong why = status == 0 && params.initial_prompt && params.no_timestamps ? againWhy(ctx, state.get(), hint, params.entropy_thold, count) : 0;
+    int64_t detectUs = 0;
+    const int selected = languages.size() == 1 ? 0 : hex_whisper_state_language(state.get(), nullptr, 0, &detectUs);
+    const jlong why = status == 0 && params.no_timestamps && selected >= 0 && !hints[selected].empty()
+        ? againWhy(ctx, state.get(), hints[selected], params.entropy_thold, count) : 0;
     if (why != 0) {
         state.reset();
         state.reset(whisper_init_state(ctx));
@@ -510,17 +598,17 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     // Diagnostics identify the engine and task only; no audio or recognized text is logged.
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s %s %s in %lld ms, %d samples, %d threads, window %d, max %d tokens%s",
-                        small ? "small" : "tiny", translate ? "translate" : "transcribe",
+                        whisper_model_type_readable(ctx), translate ? "translate" : "transcribe",
                         status == 0 ? "complete" : abandoned.load() == job ? "abandoned" : "failed", static_cast<long long>(ms),
                         count, params.n_threads, params.audio_ctx, params.max_tokens, why != 0 ? ", again without the prompt" : "");
 #endif
     {
-        float p[3] = {-1, -1, -1};
+        float p[kLanguages];
         int64_t us = 0;
-        const int which = languages.size() > 1 ? hex_whisper_state_language(state.get(), p, 3, &us) : -1;
+        const int which = languages.size() > 1 ? hex_whisper_state_language(state.get(), p, kLanguages, &us) : -1;
         chosen[0] = which;
         chosen[1] = us;
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < kLanguages; ++i)
             chosen[2 + i] = which >= 0 && i < static_cast<int>(languages.size()) ? std::lround(p[i] * 1e6) : -1;
     }
     if (status != 0) return nullptr;

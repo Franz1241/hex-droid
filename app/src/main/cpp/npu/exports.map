@@ -1,0 +1,5 @@
+# htp-drv.h marks the driver's functions exported; only the JNI entry points are.
+{
+    global: Java_*;
+    local: *;
+};

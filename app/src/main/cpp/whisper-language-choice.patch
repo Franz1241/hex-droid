@@ -1,55 +1,71 @@
 --- a/include/whisper.h
 +++ b/include/whisper.h
-@@ -391,6 +391,18 @@
+@@ -390,6 +390,22 @@
+                                int   offset_ms,
                                 int   n_threads,
                               float * lang_probs);
- 
++
 +    // Hex: the next whisper_full_with_state on [state] picks its language among candidates from the first window's own
 +    // encoder output: one decoder step instead of whisper_lang_auto_detect's second encoder pass. [ids] are [n] language
 +    // ids and [of] the candidate each counts toward (0, 1, ...): a candidate's probability is its ids' sum, and it decodes
-+    // as its first id. Candidate 0 must be params.language; it is kept unless another reaches [threshold]. With
-+    // params.translate and [translate_from] >= 0, only that language is translated; another is transcribed. Fewer than
-+    // two candidates change nothing.
++    // as its first id. [choose] is given every candidate's probability among them ([user] is its own) and returns the one
++    // to write in; without it, or when it returns none of them, the most probable is taken. With params.translate and
++    // [translate_from] >= 0, only that language is translated; another is transcribed. Fewer than two candidates change
++    // nothing.
++    typedef int (*hex_whisper_choose)(const float * p, int n, void * user);
 +    WHISPER_API void hex_whisper_state_set_languages(struct whisper_state * state, const int * ids, const int * of, int n,
-+                                                     float threshold, int translate_from);
++                                                     hex_whisper_choose choose, void * user, int translate_from);
++    // Optional previous text per candidate. Applied after language choice, on a fresh state without other context.
++    WHISPER_API void hex_whisper_state_set_prompt(struct whisper_state * state, int candidate, const char * text);
 +    // Hex: the candidate the last decode on [state] chose (-1: none, as with fewer than two), each candidate's probability
 +    // in [p] (up to [n] of them) and the step's time.
 +    WHISPER_API int  hex_whisper_state_language(struct whisper_state * state, float * p, int n, int64_t * detect_us);
-+
+ 
      WHISPER_API int whisper_n_len           (struct whisper_context * ctx); // mel length
      WHISPER_API int whisper_n_len_from_state(struct whisper_state * state); // mel length
-     WHISPER_API int whisper_n_vocab         (struct whisper_context * ctx);
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -899,6 +899,15 @@
+@@ -898,6 +898,17 @@
+     std::vector<whisper_token>   prompt_past1; // dynamic context from decoded output
  
      int lang_id = 0; // english by default
- 
++
 +    // Hex: hex_whisper_state_set_languages and what it chose
 +    std::vector<int> hex_langs;
 +    std::vector<int> hex_of;
-+    float hex_threshold = 1.0f;
++    std::vector<std::string> hex_prompts;
++    hex_whisper_choose hex_choose = nullptr;
++    void * hex_choose_user = nullptr;
 +    int hex_translate_from = -1;
 +    std::vector<float> hex_p;
 +    int hex_chosen = -1;
 +    int64_t hex_detect_us = 0;
-+
+ 
      std::string path_model; // populated by whisper_init_from_file_with_params()
  
- #ifdef WHISPER_USE_COREML
-@@ -4262,6 +4271,72 @@
+@@ -4260,6 +4271,86 @@
+                            int   n_threads,
+                          float * lang_probs) {
      return whisper_lang_auto_detect_with_state(ctx, ctx->state, offset_ms, n_threads, lang_probs);
- }
- 
++}
++
 +void hex_whisper_state_set_languages(struct whisper_state * state, const int * ids, const int * of, int n,
-+                                     float threshold, int translate_from) {
++                                     hex_whisper_choose choose, void * user, int translate_from) {
 +    state->hex_langs.assign(ids, ids + std::max(0, n));
 +    state->hex_of.assign(of, of + std::max(0, n));
-+    state->hex_threshold = threshold;
++    state->hex_choose = choose;
++    state->hex_choose_user = user;
 +    state->hex_translate_from = translate_from;
 +    state->hex_p.clear();
++    state->hex_prompts.clear();
 +    state->hex_chosen = -1;
 +    state->hex_detect_us = 0;
++}
++
++void hex_whisper_state_set_prompt(struct whisper_state * state, int candidate, const char * text) {
++    if (candidate < 0 || candidate >= (int) state->hex_of.size() || !text) return;
++    state->hex_prompts.resize(state->hex_of.size());
++    state->hex_prompts[candidate] = text;
 +}
 +
 +int hex_whisper_state_language(struct whisper_state * state, float * p, int n, int64_t * detect_us) {
@@ -88,29 +104,33 @@
 +            first[of[i]] = langs[i];
 +        }
 +    }
-+    const size_t best = std::max_element(p.begin(), p.end()) - p.begin();
-+    const size_t chosen = best != 0 && p[best] / sum >= state->hex_threshold && first[best] >= 0 ? best : 0;
-+    if (first[chosen] < 0) {
-+        return true;
-+    }
-+    state->lang_id = first[chosen];
-+    state->hex_chosen = chosen;
 +    state->hex_p.resize(p.size());
 +    for (size_t i = 0; i < p.size(); ++i) {
 +        state->hex_p[i] = p[i] / sum;
 +    }
++    const int best = std::max_element(p.begin(), p.end()) - p.begin();
++    int chosen = state->hex_choose ? state->hex_choose(state->hex_p.data(), (int) p.size(), state->hex_choose_user) : best;
++    if (chosen < 0 || chosen >= (int) p.size() || first[chosen] < 0) {
++        chosen = best;
++    }
++    state->lang_id = first[chosen];
++    state->hex_chosen = chosen;
 +    prompt_init[1] = whisper_token_lang(ctx, state->lang_id);
++    // Match initial_prompt with no_context=true and carry_initial_prompt=false. The existing
++    // prompt assembly takes the tail that fits. SOT-only detection never sees these tokens.
++    if (chosen < (int) state->hex_prompts.size() && !state->hex_prompts[chosen].empty()) {
++        state->prompt_past1 = tokenize(ctx->vocab, state->hex_prompts[chosen]);
++    }
++
 +    if (params.translate && state->hex_translate_from >= 0 && state->lang_id != state->hex_translate_from) {
 +        prompt_init[2] = whisper_token_transcribe(ctx);
 +    }
 +    state->hex_detect_us = ggml_time_us() - t_start_us;
 +    return true;
-+}
-+
- int whisper_model_n_vocab(struct whisper_context * ctx) {
-     return ctx->model.hparams.n_vocab;
  }
-@@ -7236,6 +7311,15 @@
+ 
+ int whisper_model_n_vocab(struct whisper_context * ctx) {
+@@ -7236,6 +7327,15 @@
              return -6;
          }
  

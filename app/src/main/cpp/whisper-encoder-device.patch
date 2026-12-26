@@ -1,0 +1,149 @@
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -126,6 +126,10 @@
+         struct whisper_aheads dtw_aheads;
+ 
+         size_t dtw_mem_size; // TODO: remove
++
++        // Hex: with use_gpu, keep the decoder's weights, its caches and its graphs on the CPU, the encoder and the
++        // projections of its output on the device.
++        bool hex_decoder_on_cpu;
+     };
+ 
+     typedef struct whisper_token_data {
+@@ -469,6 +473,10 @@
+     // Hex: the total time a decode on [state] spent in each part, in ms. whisper_get_timings reads only the context's own
+     // state, not one from whisper_init_state.
+     WHISPER_API void hex_whisper_state_timings(struct whisper_state * state, struct whisper_timings * timings);
++
++    // Hex: samples of what the last encode left for the decoder (the cross-attention keys, spread over the decoder's layers,
++    // the window's frames and their values), to compare with another run of the same audio. False when there is none.
++    WHISPER_API bool hex_whisper_state_encoded(struct whisper_context * ctx, struct whisper_state * state, float * out, int n);
+ 
+     // Print system information
+     WHISPER_API const char * whisper_print_system_info(void);
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -1737,10 +1737,17 @@
+ 
+     // Create a list of available bufts, in priority order
+     buft_list_t buft_list = make_buft_list(wctx.params);
++
++    // Hex: what the decoder's graph reads stays on the CPU; whisper_build_graph_cross's projections go with the encoder.
++    whisper_context_params hex_cpu_params = wctx.params;
++    hex_cpu_params.use_gpu = false;
++    buft_list_t hex_cpu_list = wctx.params.hex_decoder_on_cpu ? make_buft_list(hex_cpu_params) : buft_list;
+ 
+     auto create_tensor = [&](asr_tensor type, asr_system system, ggml_tensor * meta, int layer = 0) -> ggml_tensor * {
+         ggml_op op = ASR_TENSOR_INFO.at(type);
+-        ggml_backend_buffer_type_t buft = select_weight_buft(hparams, meta, op, buft_list);
++        const bool with_encoder = system == ASR_SYSTEM_ENCODER ||
++            (system == ASR_SYSTEM_CROSS && (type == ASR_TENSOR_ATTN_KEY_WEIGHT || type == ASR_TENSOR_ATTN_VALUE_WEIGHT || type == ASR_TENSOR_ATTN_VALUE_BIAS));
++        ggml_backend_buffer_type_t buft = select_weight_buft(hparams, meta, op, with_encoder ? buft_list : hex_cpu_list);
+         if (!buft) {
+             throw std::runtime_error(format("failed to find a compatible buffer type for tensor %s", ASR_TENSOR_NAMES.at(system).at(type)));
+         }
+@@ -2194,8 +2201,8 @@
+                         0, 2, 1, 3);
+ 
+             if (wctx.params.flash_attn) {
+-                ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur, ggml_view_1d(ctx0, kv_pad.k, n_ctx*n_state, 0)));
+-                ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur, ggml_view_1d(ctx0, kv_pad.v, n_ctx*n_state, 0)));
++                ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur, ggml_view_2d(ctx0, kv_pad.k, n_state, n_ctx, ggml_element_size(kv_pad.k)*n_state, 0)));
++                ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur, ggml_view_2d(ctx0, kv_pad.v, n_state, n_ctx, ggml_element_size(kv_pad.v)*n_state, 0)));
+ 
+                 struct ggml_tensor * K =
+                     ggml_view_3d(ctx0, kv_pad.k,
+@@ -2375,10 +2382,11 @@
+         struct ggml_tensor * v;
+ 
+         if (wctx.params.flash_attn) {
+-            k = ggml_view_1d(ctx0, wstate.kv_cross.k, n_state*n_ctx,
++            // Hex: 2D like its source, which ggml-hexagon needs to convert F32 to F16.
++            k = ggml_view_2d(ctx0, wstate.kv_cross.k, n_state, n_ctx, ggml_element_size(wstate.kv_cross.k)*n_state,
+                     (ggml_element_size(wstate.kv_cross.k)*n_state)*(il*n_ctx_pad));
+ 
+-            v = ggml_view_1d(ctx0, wstate.kv_cross.v, n_state*n_ctx,
++            v = ggml_view_2d(ctx0, wstate.kv_cross.v, n_state, n_ctx, ggml_element_size(wstate.kv_cross.v)*n_state,
+                     (ggml_element_size(wstate.kv_cross.v)*n_state)*(il*n_ctx_pad));
+         } else {
+             Vcross = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcross, n_state, n_ctx));
+@@ -2646,10 +2654,10 @@
+                 struct ggml_tensor * v;
+ 
+                 if (wctx.params.flash_attn) {
+-                    k = ggml_view_1d(ctx0, kv_self.k, n_tokens*n_state,
++                    k = ggml_view_2d(ctx0, kv_self.k, n_state, n_tokens, ggml_element_size(kv_self.k)*n_state,
+                             (ggml_element_size(kv_self.k)*n_state)*(il*n_ctx + kv_head));
+ 
+-                    v = ggml_view_1d(ctx0, kv_self.v, n_tokens*n_state,
++                    v = ggml_view_2d(ctx0, kv_self.v, n_state, n_tokens, ggml_element_size(kv_self.v)*n_state,
+                             (ggml_element_size(kv_self.v)*n_state)*(il*n_ctx + kv_head));
+                 } else {
+                     Vcur = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcur, n_state, n_tokens));
+@@ -3482,7 +3490,7 @@
+     // at this point, we don't know yet how many decoders will be used
+     // later during decoding, if more decoders are used, we will recreate the KV cache respectively
+     state->kv_self_n_dec = 1;
+-    if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++    if (!whisper_kv_cache_init(state->kv_self, ctx->params.hex_decoder_on_cpu ? state->backends.back() : state->backends[0], ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+                 GGML_PAD(ctx->model.hparams.n_text_ctx, 256))) {
+@@ -3496,7 +3504,7 @@
+         WHISPER_LOG_INFO("%s: kv self size  = %7.2f MB\n", __func__, memory_size / 1e6);
+     }
+ 
+-    if (!whisper_kv_cache_init(state->kv_cross, state->backends[0], ctx->itype,
++    if (!whisper_kv_cache_init(state->kv_cross, ctx->params.hex_decoder_on_cpu ? state->backends.back() : state->backends[0], ctx->itype,
+                 ctx->model.hparams.n_text_state,
+                 ctx->model.hparams.n_text_layer,
+                 GGML_PAD(ctx->model.hparams.n_audio_ctx, 256))) {
+@@ -3742,6 +3750,7 @@
+             /*.heads            =*/ NULL,
+         },
+         /*.dtw_mem_size         =*/ 1024*1024*128,
++        /*.hex_decoder_on_cpu   =*/ false,
+     };
+     return result;
+ }
+@@ -4499,6 +4508,23 @@
+     timings->batchd_ms = 1e-3f * ctx->state->t_batchd_us / std::max(1, ctx->state->n_batchd);
+     timings->prompt_ms = 1e-3f * ctx->state->t_prompt_us / std::max(1, ctx->state->n_prompt);
+     return timings;
++}
++
++bool hex_whisper_state_encoded(struct whisper_context * ctx, struct whisper_state * state, float * out, int n) {
++    const auto & hparams = ctx->model.hparams;
++    const ggml_tensor * keys = state->kv_cross.k;
++    const int64_t frames = state->exp_n_audio_ctx > 0 ? state->exp_n_audio_ctx : hparams.n_audio_ctx;
++    const int64_t values = hparams.n_text_state;
++    const int64_t stride = ctx->params.flash_attn ? GGML_PAD(frames, 256) : frames;
++    if (!keys || !ggml_backend_buffer_is_host(keys->buffer) || (keys->type != GGML_TYPE_F16 && keys->type != GGML_TYPE_F32)) return false;
++    uint32_t next = 1; // a fixed sequence (minstd), so every run looks at the same places
++    const auto pick = [&next](int64_t below) { next = (uint32_t) ((uint64_t) next * 48271 % 2147483647); return next % below; };
++    for (int i = 0; i < n; ++i) {
++        const int64_t layer = i % hparams.n_text_layer, frame = pick(frames), value = pick(values);
++        const int64_t at = (layer*stride + frame)*values + value;
++        out[i] = keys->type == GGML_TYPE_F16 ? ggml_fp16_to_fp32(((const ggml_fp16_t *) keys->data)[at]) : ((const float *) keys->data)[at];
++    }
++    return true;
+ }
+ 
+ void hex_whisper_state_timings(struct whisper_state * state, struct whisper_timings * timings) {
+@@ -7435,13 +7461,13 @@
+                     const int factor = n_decoders_cur > 1 ? n_decoders_cur + 2 : 1;
+                     const int n_ctx  = GGML_PAD(ctx->model.hparams.n_text_ctx, 256);
+ 
+-                    if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++                    if (!whisper_kv_cache_init(state->kv_self, ctx->params.hex_decoder_on_cpu ? state->backends.back() : state->backends[0], ctx->itype,
+                                 ctx->model.hparams.n_text_state,
+                                 ctx->model.hparams.n_text_layer,
+                                 n_ctx*factor)) {
+                         WHISPER_LOG_ERROR("%s: whisper_kv_cache_init() failed for self-attention cache\n", __func__);
+                         // Re-init the kv cache to its initial state as we freed it above.
+-                        if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++                        if (!whisper_kv_cache_init(state->kv_self, ctx->params.hex_decoder_on_cpu ? state->backends.back() : state->backends[0], ctx->itype,
+                                     ctx->model.hparams.n_text_state,
+                                     ctx->model.hparams.n_text_layer,
+                                     n_ctx)) {
