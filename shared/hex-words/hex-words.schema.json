@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Hex words file, version 1",
-  "description": "What a writer must produce (docs/specs/hex-words.md). Readers are more lenient: a file that fails this schema can still be partly read, by the rules in the definition. Not expressible here, and still required of writers: every term, spelling and heard phrase has a letter or digit; terms are unique ignoring case (the key in the definition), spellings are unique within their term and differ from it, heard phrases are unique; text is NFC.",
+  "description": "What a writer must produce (docs/hex-words.md). Readers are more lenient: a file that fails this schema can still be partly read, by the rules in the definition. Not expressible here, and still required of writers: every term, spelling and heard phrase has a letter or digit; terms are unique ignoring case (the key in the definition), spellings are unique within their term and differ from it, heard phrases are unique; text is NFC.",
   "type": "object",
   "required": [
     "format",
