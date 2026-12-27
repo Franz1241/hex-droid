@@ -30,6 +30,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         Accents(R.string.keyboard_menu_accents), Clipboard(R.string.keyboard_menu_clipboard),
         Recent(R.string.recent_dictations),
     }
+    private companion object { const val COLUMNS = 4 }
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private var page = Page.Home
     /** Clipboard › Clipboard history's page; [direct]: opened from the strip's key, so going back leaves the menu. */
@@ -40,13 +41,13 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     init { addView(body); isFillViewport = true }
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     private fun s(id: Int) = context.getString(id)
-    private fun more(value: String) = context.getString(R.string.keyboard_menu_more_value, value)
     private fun onOff(on: Boolean) = s(if (on) R.string.keyboard_on else R.string.keyboard_off)
     private val chosen get() = s(R.string.keyboard_menu_chosen)
     fun home() = show(Page.Home)
     fun language() = show(Page.Language)
     fun accents(values: List<String>, pick: (String) -> Unit) {
         page = Page.Accents; title(s(page.title)); body.removeAllViews(); scrollTo(0, 0)
+        body.setPadding(0, 0, 0, 0)
         values.forEach { v -> row(v, "") { pick(v) } }
     }
     /** Automatic with the language it dictates in now, in that language's own name ("Automatic · English"): it
@@ -78,34 +79,43 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         // The Clipboard page redraws in place after a hold, Pin or Clear: it keeps its scroll.
         val again = next == Page.Clipboard && page == Page.Clipboard
         page = next; title(s(next.title)); body.removeAllViews(); if (!again) scrollTo(0, 0)
+        body.setPadding(0, 0, 0, 0)
         when (next) {
+            // The whole menu at a glance: a grid of tiles, each an icon, its name and what it is set to. A switch's tile
+            // is filled while it is on. Only what can be used here is listed; the settings page explains the rest.
             Page.Home -> {
+                val tiles = ArrayList<Tile>()
                 if (ime.feedback.clipboardHistory)
-                    row(s(R.string.keyboard_menu_clipboard), s(R.string.keyboard_menu_arrow)) { clipboardPage(direct = false) }
+                    tiles += Tile(R.drawable.ic_clipboard, s(R.string.keyboard_menu_clipboard)) { clipboardPage(direct = false) }
                 if (prefs.keepDictations && !ime.engine.secure)
-                    row(s(R.string.recent_dictations), s(R.string.keyboard_menu_arrow)) { show(Page.Recent) }
-                row(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
-                row(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
+                    tiles += Tile(R.drawable.ic_recent, s(R.string.recent_dictations)) { show(Page.Recent) }
+                tiles += Tile(R.drawable.ic_style, s(R.string.keyboard_menu_style), s(prefs.style.label)) { show(Page.Style) }
+                tiles += Tile(R.drawable.ic_language, s(R.string.keyboard_menu_language), prefs.language?.label ?: automatic()) { show(Page.Language) }
                 if (prefs.translation && prefs.translatable)
-                    row(s(R.string.keyboard_menu_next_dictation),
-                        more(s(if (ime.nextEnglish != false) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken))) {
+                    tiles += Tile(R.drawable.ic_mic, s(R.string.keyboard_menu_next_dictation),
+                        s(if (ime.nextEnglish != false) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken)) {
                         show(Page.NextDictation)
                     }
-                row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
-                // The full settings page explains unavailable options. Keep only usable shortcuts here.
+                tiles += Tile(R.drawable.ic_feedback, s(R.string.keyboard_menu_feedback)) { show(Page.Feedback) }
                 if (prefs.canClean)
-                    row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
-                if (prefs.translatable) row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
-                    prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
-                }
+                    tiles += Tile(R.drawable.ic_clean, s(R.string.keyboard_menu_clean), onOff(prefs.clean), on = prefs.clean) {
+                        prefs.clean = !prefs.clean; home()
+                    }
+                if (prefs.translatable)
+                    tiles += Tile(R.drawable.ic_translate, s(R.string.keyboard_menu_translate), onOff(prefs.translation), on = prefs.translation) {
+                        prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
+                    }
                 // Sound & vibration › Advanced › Volume in the Hex menu: Android's own volume panel, as a volume key shows it. The
                 // volume stays as it is until the person moves a slider; the keyboard and its field stay open.
-                if (ime.feedback.volumeInMenu) row(s(R.string.keyboard_menu_volume), "") { close(); showVolumePanel() }
+                if (ime.feedback.volumeInMenu) tiles += Tile(R.drawable.ic_volume, s(R.string.keyboard_menu_volume)) { close(); showVolumePanel() }
                 // Dictation › Advanced › Voice bar from the Hex menu: the keys collapse into a dictation bar in this field.
                 if (ime.feedback.voiceBarFromMenu && !ime.engine.secure)
-                    row(s(R.string.voice_only), "") { close(); ime.collapseKeys() }
+                    tiles += Tile(R.drawable.ic_mic, s(R.string.voice_only)) { close(); ime.collapseKeys() }
+                // The strip has no settings key of its own: this is the way there from the keys.
+                tiles += Tile(R.drawable.ic_settings, s(R.string.keyboard_tool_settings)) { close(); ime.openKeyboardSettings() }
                 // The system's own switcher sits in the navigation bar; this reaches the next keyboard without it.
-                row(s(R.string.keyboard_next), "") { close(); ime.nextIme() }
+                tiles += Tile(R.drawable.ic_keyboard, s(R.string.keyboard_next)) { close(); ime.nextIme() }
+                grid(tiles)
             }
             Page.Feedback -> {
                 val f = ime.feedback
@@ -185,6 +195,48 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     private fun showVolumePanel() {
         context.getSystemService(AudioManager::class.java)?.adjustSuggestedStreamVolume(
             AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
+    }
+
+    private class Tile(val icon: Int, val label: String, val value: String = "", val on: Boolean = false, val click: () -> Unit)
+
+    /** [tiles] four to a row, the last row's empty places left open so every tile is the same size. */
+    private fun grid(tiles: List<Tile>) {
+        val gap = dp(5)
+        body.setPadding(dp(8) - gap / 2, dp(3), dp(8) - gap / 2, dp(8))
+        for (line in tiles.chunked(COLUMNS)) {
+            val row = LinearLayout(context)
+            for (i in 0 until COLUMNS) {
+                val params = LinearLayout.LayoutParams(0, dp(78), 1f).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) }
+                row.addView(line.getOrNull(i)?.let(::tile) ?: android.view.View(context), params)
+            }
+            body.addView(row)
+        }
+    }
+
+    private fun tile(tile: Tile) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isFocusable = true
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        val ink = context.getColor(if (tile.on) R.color.page else R.color.ink)
+        val fill = context.getColor(if (tile.on) R.color.ink else R.color.key)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(context.getColor(R.color.pressed)),
+            android.graphics.drawable.GradientDrawable().apply { setColor(fill); cornerRadius = dp(12).toFloat() }, null)
+        contentDescription = if (tile.value.isEmpty()) tile.label else tile.label + ", " + tile.value
+        addView(android.widget.ImageView(context).apply {
+            setImageResource(tile.icon); imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(21), dp(21)))
+        fun text(s: String, weight: Int, lines: Int, alpha: Float) = TextView(context).apply {
+            text = s; useInter(weight); includeFontPadding = false; gravity = Gravity.CENTER
+            maxLines = lines; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 0.95f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); setTextColor(ink); this.alpha = alpha
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        // A name alone may take two lines; with a value under it, one each.
+        addView(text(tile.label, 500, if (tile.value.isEmpty()) 2 else 1, 1f),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        if (tile.value.isNotEmpty()) addView(text(tile.value, 450, 1, 0.72f), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1) })
+        setOnClickListener { tile.click() }
     }
 
     private fun row(label: String, value: String, click: () -> Unit) {

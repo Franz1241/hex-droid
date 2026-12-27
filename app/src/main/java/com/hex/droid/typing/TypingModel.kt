@@ -14,7 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal class TypingModel private constructor(private val data: ByteBuffer, val language: String,
                                               private val validWords: ByteBuffer?, list: Reader,
                                               val capitals: Capitals? = null, val spellings: Spellings? = null,
-                                              private val shares: LanguageShares? = null) : Lexicon {
+                                              private val shares: LanguageShares? = null,
+                                              val spanish: SpanishDerived? = null) : Lexicon {
     /** Whether the model writes [code]: its own language, or one of those chosen for the Automatic model. */
     fun speaks(code: String) = code == language || code in languages
     /** Whether this is the Automatic model, of several languages at once. */
@@ -27,6 +28,11 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
     fun lean(before: String) = shares?.lean(this, before) ?: LanguageLean.NONE
     /** The lean before any text. */
     val base get() = shares?.base ?: LanguageLean.NONE
+    /** Only offer new Spanish readings in Spanish text or with Spanish as a main language
+     * before any evidence. Exact spellings count as known whenever Spanish is enabled. */
+    fun spanishFor(lean: LanguageLean) = spanish?.takeIf {
+        !automatic || lean.reads("es") || lean == base && "es" !in guests
+    }
     /** Whether a language the model writes has [word]: always, but in the Automatic model of languages left out. */
     fun writes(word: Int) = shares?.writes(word) ?: true
     fun plausible(spelling: String): Boolean {
@@ -378,10 +384,14 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
      * and a slip in another language's word is often one of those, so it counts for less there. */
     fun knownCost(lean: LanguageLean): Double =
         if (shares == null) 15.0 else 17.3 - kotlin.math.ln(lean.of("en").takeIf { it > 0 } ?: 0.5)
+    // Italian -ità on plain keys (verita, novita) can also be parsed as Spanish -ita.
+    // Leave those homographs to the regular multilingual accent scorer.
+    fun diminutive(word: String) = spanish?.diminutive(word) == true &&
+        !(word.endsWith("ita") && speaks("it") && has(word.dropLast(1) + "à", "it"))
     /** Whether a spelling outside the model is a real word: one the language's validity list has
      * (SCOWL for English, the books' attested spellings for the others), or a name the capitals
-     * list has. */
-    fun known(word: String) = validLiteral(word) || capitalPercent(word) >= 0
+     * list has, or a recognized Spanish derivative. */
+    fun known(word: String) = validLiteral(word) || capitalPercent(word) >= 0 || diminutive(word) || spanish?.form(word)?.text == word
     fun index(word: String): Int {
         val r = range(word); val a = (r ushr 32).toInt()
         return if (r != 0L && length(a) == word.length && writes(a)) a else -1
@@ -451,11 +461,11 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
             return channel.map(FileChannel.MapMode.READ_ONLY, offset, size).order(ByteOrder.LITTLE_ENDIAN)
         }
         private fun open(model: ByteBuffer, language: String, valid: ByteBuffer?, list: Reader, capitals: ByteBuffer?,
-                         spellings: ByteBuffer?, langs: ByteBuffer?): TypingModel {
+                         spellings: ByteBuffer?, langs: ByteBuffer?, derived: ByteBuffer?): TypingModel {
             require(model.limit() >= 36 && model.getInt(20) in 1..250)
-            for (sidecar in listOfNotNull(valid, capitals, spellings)) require(sidecar.get(sidecar.limit() - 1) == 10.toByte())
+            for (sidecar in listOfNotNull(valid, capitals, spellings, derived)) require(sidecar.get(sidecar.limit() - 1) == 10.toByte())
             return TypingModel(model, language, valid, list, capitals?.let(::Capitals), spellings?.let(::Spellings),
-                langs?.let { LanguageShares(it, model.getInt(8), languagesOf(language)) })
+                langs?.let { LanguageShares(it, model.getInt(8), languagesOf(language)) }, derived?.let(::SpanishDerived))
         }
         /** [language]'s model; the Automatic one's for the languages its code names ("auto:en,es"). */
         fun asset(assets: AssetManager, language: String): TypingModel {
@@ -468,8 +478,9 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
             val valid = if (name + ".valid" in names) read(name + ".valid") else null
             val spellings = spellingsOf(language).takeIf { it in names }?.let(::read)
             val langs = if (name + ".langs" in names) read(name + ".langs") else null
+            val derived = if (speaks(language, "es")) read("es.derived") else null
             return assets.open("typing/never-suggest.tsv").bufferedReader().use { list ->
-                open(read(name + ".hextm"), language, valid, list, capitals, spellings, langs)
+                open(read(name + ".hextm"), language, valid, list, capitals, spellings, langs, derived)
             }
         }
         fun file(file: File, language: String): TypingModel {
@@ -479,8 +490,9 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
             val capitals = File(file.parentFile, name + ".capitals").takeIf { it.isFile }?.let(::read)
             val spellings = File(file.parentFile, spellingsOf(language)).takeIf { it.isFile }?.let(::read)
             val langs = File(file.parentFile, name + ".langs").takeIf { it.isFile }?.let(::read)
+            val derived = File(file.parentFile, "es.derived").takeIf { speaks(language, "es") && it.isFile }?.let(::read)
             return File(file.parentFile, "never-suggest.tsv").bufferedReader().use { list ->
-                open(read(file), language, valid, list, capitals, spellings, langs)
+                open(read(file), language, valid, list, capitals, spellings, langs, derived)
             }
         }
     }

@@ -207,7 +207,7 @@ android {
     buildFeatures { compose = true; buildConfig = true; aidl = true }
     // TypingModel.asset maps each typing file through openFd, which fails on a compressed asset (TypingAssetsTest).
     // Labs › Dictation sounds hands SoundPool each sound through openFd too.
-    androidResources { noCompress += listOf("bin", "hextm", "valid", "capitals", "spellings", "langs", "wav") }
+    androidResources { noCompress += listOf("bin", "derived", "hextm", "valid", "capitals", "spellings", "langs", "wav") }
     sourceSets["main"].assets.srcDir(modelAssets)
     sourceSets["main"].assets.srcDir(soundAssets)
     sourceSets["main"].assets.srcDir(npuAssets)
@@ -249,7 +249,7 @@ val verifyTypingModels by tasks.registering {
     val names = listOf("en.hextm", "es.hextm", "de.hextm", "nb.hextm", "fr.hextm", "it.hextm", "pt.hextm", "en.valid",
         "es.valid", "de.valid", "nb.valid", "fr.valid", "it.valid", "pt.valid",
         "en.capitals", "es.capitals", "de.capitals", "fr.capitals", "it.capitals", "pt.capitals", "en.spellings",
-        "auto.hextm", "auto.langs", "auto.valid", "auto.capitals") // benchmark/typing/build-multilingual-model.py
+        "es.derived", "auto.hextm", "auto.langs", "auto.valid", "auto.capitals") // benchmark/typing/build-multilingual-model.py
     val manifest = dir.resolve("SHA256SUMS")
     inputs.files(names.map(dir::resolve) + manifest)
     doLast {

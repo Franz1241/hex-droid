@@ -75,6 +75,62 @@ Host time with four languages, Spanish sentences, p95 / slowest: a letter and it
 - **Its own rare spellings stay rare.** A word one language's model has and another only lists (“com” in English, “nao” in Italian) counts as listed there, as on that language's layout.
 - **Never-suggest:** every chosen language's list applies, less the words another ordinarily uses (`allow` rows): “con”, “negro”, “fica”, “bite”. French “retard” stays unsuggested, since it is a slur in English.
 
+### Spanish derived spellings
+
+Spanish and Automatic with Spanish selected memory-map one [es.derived](../../app/src/main/assets/typing/es.derived) file. The original HXTM, validity and language-share files stay byte-identical. [SpanishDerived.kt](../../app/src/main/java/com/hex/droid/typing/SpanishDerived.kt) searches sorted UTF-8 TSV rows by key, trying at most six trailing letters for a clitic sequence. It never enumerates a paradigm at a keystroke. That keeps potentially hundreds of thousands of inflections out of the ordinary typo search and predictions. [Swipe typing](#swiping-spanish-derived-words) uses the same file in a separate pass.
+
+- **Verbs.** [RLA-ES](https://github.com/LibreOffice/dictionaries/tree/762abe74008b94b2ff06db6f4024b59a8254c467/es) conjugation flags and a small set of irregulars supply the affirmative tú, usted, ustedes, nosotros and vosotros commands, infinitive and gerund. A base must have a Spanish model entry (sometimes with *-se*) and at least 250 lowercase verb uses and about a fifth of uses tagged as verbs in Google Books, 1980–2019. The builder reads only the pinned affix file's relevant tense groups. One or two attached pronouns form one word. Apply the accent rules to that word, preserving stress and hiatus (*dele, dámelo, oírlo, dándolo*). Drop *-s* in *vámonos* and *pongámoselo*, keep both n's in *dígannos*, drop *-d* in *sentaos* but retain it in *idos*. The keyboard favors tú over voseo where they conflict. See the RAE/ASALE [DPD on unstressed pronouns](https://www.rae.es/dpd/pronombres%20personales%20%C3%A1tonos) and [tilde, §§5.2–5.3](https://www.rae.es/dpd/tilde).
+- **Adverbs.** Start with the feminine or invariant singular and retain its accent (*rápidamente, fácilmente, obviamente*). Require adjective counts and either evidence for the whole adverb, dictionary derivation flags or a frequent adjective with a productive ending. See [Nueva gramática §7.14](https://www.rae.es/gram%C3%A1tica/morfolog%C3%ADa/la-derivaci%C3%B3n-adverbial-propiedades-morfol%C3%B3gicas-de-los-adverbios-en-mente).
+- **Diminutives.** Use dictionary entries with plural flags and noun/adjective counts plus a few common bases like *ahora*. Select stems for *-ito, -cito, -ecito*, their feminine forms and plurals, including American variants (*plancito, planecito, cafecito*) and spelling changes (*poquito, amiguito, pedacito*). Regional usage and gender vary. On taps, new diminutives count as known for learning and never generate a correction or a completion. The model can still complete familiar ones. Protect existing accents such as *crédito* and Italian *-ità*. See [Nueva gramática §9.4](https://www.rae.es/gram%C3%A1tica/morfolog%C3%ADa/formaci%C3%B3n-de-los-diminutivos-i-segmentaci%C3%B3n-de-los-derivados) and [§9.5](https://www.rae.es/gram%C3%A1tica/morfolog%C3%ADa/formaci%C3%B3n-de-los-diminutivos-ii-distribuci%C3%B3n-de-variantes).
+
+**Index format.** A `v` key is one of 24,763 unaccented verb stems. Its value encodes type (`T U N D I G`, uppercase if direct objects are allowed), whether one pronoun already needs an accent, a three-digit cost and the stressed vowel's zero-based position as a letter starting at `a`. An `m` key is one of 6,920 adjective stems with cost and spelling. Costs in eighths of a nat add 24 for infinitives or 30 for the other verb forms (minimum 100), another 8 for a second pronoun, or 22 for adverbs (minimum 108). The `d` rows give possible gender endings for 25,900 stems before *-it-*. The 5,651 `p` keys offer one attested continuation for a held accent from three letters (*cóm* → *cómprate*), ranked by Spanish HXTM, validity and Tatoeba counts. Plain prefixes need at least five letters and a start on the suffix. Automatic offers these readings when Spanish leads or starts as a main language with no evidence yet. Only an exact missing acute enters correction scoring. An existing plain Spanish model word requires evidence for the accented target too.
+
+#### Rebuild the index
+
+The [builder](build-spanish-derived.py) checks the SHA-256 of each raw input before parsing it. Use Python 3.9+ and about 3.3 GB outside the checkout. Run this from the repo root. All five downloads are data files, each in a fresh directory.
+
+```sh
+work=$(mktemp -d)
+rla=https://raw.githubusercontent.com/LibreOffice/dictionaries/762abe74008b94b2ff06db6f4024b59a8254c467/es
+for ext in aff dic; do
+  mkdir "$work/$ext"
+  curl -fsSL "$rla/es_ES.$ext" -o "$work/$ext/es_ES.$ext"
+done
+for n in 0 1 2; do
+  mkdir "$work/$n"
+  file="1-0000$n-of-00003.gz"
+  curl -fsSL "https://storage.googleapis.com/books/ngrams/books/20200217/spa/$file" -o "$work/$n/$file"
+done
+python3 benchmark/typing/build-spanish-derived.py "$work" --check
+```
+
+| Input | SHA-256 |
+|---|---|
+| RLA-ES `es_ES.aff`, MPL 1.1 | `e73a9bf8e1383f4986a5dc9e2fbed49371c0c61f511c626d15586bd433c1cad9` |
+| RLA-ES `es_ES.dic`, MPL 1.1 | `6975dddec3d5d2c676069537bc67b4b5f786c65c5d4cf6703a82acf779ac9ec1` |
+| [Google Books v3](https://storage.googleapis.com/books/ngrams/books/datasetsv3.html) 2020-02-17, Spanish 1-grams, CC BY 3.0, shard 0 | `c28dfa7f433317baf75429a57b1dab1d6ec016ad325feef0f30ab4f79d63f386` |
+| Shard 1 | `b6396078773aa299ea010d6cfdef437a97055532df7d65c0a90914141e7ef0f6` |
+| Shard 2 | `720b00fde16df0854dd8ccf1a37dcc021d37a568a9c71f063cd995124d001e3e` |
+| [Tatoeba costs](tap-edits.md), 2026-12-19, CC BY 2.0 FR, checked-in `automatic-counts.tsv` | `ed3ee2606ea97d6b95493e286e781db75e9b1050e05087a7362b406932723cf5` |
+
+The builder also reads the shipped `es.hextm`, `es.valid` and `never-suggest.tsv`. Omit `--check` to write the index. Update its line in [SHA256SUMS](../../app/src/main/assets/typing/SHA256SUMS) with the printed digest, then run the gate and [SpanishDerivedTest](../../app/src/test/java/com/hex/droid/typing/SpanishDerivedTest.kt). The uncompressed index is 1,066,095 bytes. Local `:app:assembleDroid` APKs grew from 105,792,338 to 106,858,600 bytes (+1,066,262).
+
+#### Gate with derived spellings
+
+`benchmark/typing/quality-gate.py all` on `51c3552` and with the index, JDK 21, default geometry. Each row uses the same 2,000 sentences before and after. Automatic 2, 4 and 5 use the language choices above.
+
+| Layout and input | Noisy errors | WER | Correct words changed | Unambiguous accents restored |
+|---|---:|---:|---:|---:|
+| Spanish | 1037 → 1032 | 7.796% → 7.759% | 15 → 16 | 353 → 354 of 370 |
+| Automatic 2 Spanish | 974 → 966 | 7.323% → 7.263% | 16 → 16 | 317 of 335 both |
+| Automatic 4 Spanish | 997 → 990 | 7.496% → 7.443% | 15 → 15 | 227 of 240 both |
+| Automatic 5 Spanish | 1019 → 1012 | 7.661% → 7.608% | 14 → 14 | 208 of 220 both |
+| Automatic 2 mixed | 869 → 861 | 4.862% → 4.817% | 19 → 19 | 297 of 311 both |
+| Automatic 4 mixed | 877 → 870 | 4.906% → 4.867% | 18 → 18 | 218 of 229 both |
+| Automatic 5 mixed | 884 → 877 | 4.945% → 4.906% | 16 → 16 | 195 of 204 both |
+
+Noisy corrections include *Átate*, *Démosle*, *Hábleme* and *indíquemelo*. Spanish alone changes one extra clean *Fijate* to *Fíjate*, also increasing ambiguous harm from 2 to 3 of 3,064. Each mixed guest set has four fewer noisy errors. Both mixed Portuguese sets change one fewer clean word. All other clean and accent counts stay fixed. All 19 new critical cases pass on all four configurations (21/21, 39/39, 48/48, 49/49 total). The single-language English, French, German, Italian, Bokmål and Portuguese metrics and all Automatic English, French, Italian and Portuguese single-language metrics are unchanged. Both full runs fail the same three standalone thresholds for German and Italian unambiguous accents (17.31% and 76.71%) and Bokmål clean changes (0.648%). All measurements are on the host JVM.
+
 ### The same gate on iOS
 
 `ios/scripts/typing-gate.py` runs these held-out inputs through the iOS engine (`FullKeyboardEngine` with the language's bundled model and the simulator's own spelling dictionary, as the keyboard runs) and scores them exactly as `quality-gate.py` does: the same alignment, the same three numbers, the same thresholds and critical cases. It reads `held-out/`, `accent-keys.json`, `critical-cases.json` and `thresholds.json` here, so the two platforms can't drift apart. From `ios/`, after `xcodegen generate` and with a booted simulator:
@@ -171,6 +227,61 @@ The keyboard ranks a rare name ("kent", "ut") 4 nats lower, as iPhone does, exce
 **English names (2026-11-27).** English's model now holds names, days and places ([below](#models-and-licences)). On the same paths, before → after, first word right / typed or in the strip: the 12,515 swipes of words Hex 1.0.5's model had, typical 96.9% / 99.6% → 96.9% / 99.6%, neat 99.0% / 99.9% → 99.0% / 99.9%, sloppy 82.0% / 92.2% → 81.7% / 91.9%; the 666 swipes of words it lacked, 0% → 54.4% / 55.9% typical (56.0% / 56.3% neat, 44.9% / 51.1% sloppy). Most of the rest are names Tatoeba's contributors made up ("Ziri", "Rima", "Skura", "Yanni"), which no word list has, so they cap that figure. English has no rare-name cost: it was there for the old lowercase list's accidental names ("kent", "gs", "ut"; an X report of stray capitals after swipes), and with SCOWL's names at their own counts it kept the rarer ones from being swiped at all. "Claude" (11.85 nats, about the 12,000th word) came first in 10 of 20 neat and 8 of 20 typical swipes against "clause" with it, 20 and 18 without it (after "the": 5 and 5, 20 and 15); "clause" came first in 20 of 20 every way, after "the" too. Dropping it costs no typical and 25 sloppy swipes of the 12,515, a common word read as a rare name ("what" as "Wyatt"); with three-letter names in the model it cost 9 typical and 40 sloppy ("the" as "Tyr", "is" as "Ira"), one reason names need four letters. A name and a word along the very same key path are told apart by the word before: four earlier words lose to a name that way, "marry" to "Mary" (9.38 against 10.75 nats), "scoot" to "Scott", "scoots" to "Scots" and "robin's" to "Robbins". A swiped "marry" comes out "marry" after "to" or "will" (19 of 20) and "Mary" with no word before it or after "and", "with" or "told", with "marry" in the strip. Making the word win there would turn every swiped "Mary" into "marry" (163 held-out swipes; the 666 figure would fall to 29.7%).
 
 Taps are unaffected: `quality-gate.py all` gives the same report, field for field, with swipe typing as without it. Separately, 30 English held-out sentences were tapped into Messages on the emulator with Swipe typing off and then on. Each run started from fresh typing preferences, and the taps were real touches that drift up to 8 px while down, moved onto Hex's keys. 29 came out the same. The first sentence after the keyboard restarted lost a tap in the run with swipe typing on ("Mnnae" for "Men as"). Typed twice more with it on, that sentence came out as it did with it off.
+
+### Swiping Spanish derived words
+
+The [Spanish swipe pass](../../app/src/main/java/com/hex/droid/typing/SpanishSwipe.kt) shares the [derived spellings](#spanish-derived-spellings) index with tap typing. A precomputed word list would need up to 41 combinations for each of 24,763 verb stems alone. The decoder instead scores ordinary words first and tries the second pass only if Spanish is active, the path covers at least four pitches, the winning cost is at least 13 nats and the finger lifts near *a, e, o* or *s*. A strong ordinary reading skips the extra work. Automatic uses the same Spanish language check as tap suggestions.
+
+The gesture is resampled to 64 points. Each key has a 64-bit mask of visits within a pitch. Read a possible ending backwards from lift, then scan just the mapped stem rows starting near touch-down. The visits have to fit in order, accounting for dropped *s* or *d*, and the path lengths and positions of the keys must agree. Only then check the spelling with the tap rules and run [SwipeDecoder](../../app/src/main/java/com/hex/droid/typing/SwipeDecoder.kt)'s existing shape, turn, pause and alignment scoring. This work runs for the current gesture only. It adds no files to the APK.
+
+The spelling cost includes Automatic's Spanish weight. A diminutive starts at 16 nats. An unattested verb form or adverb costs another 2.5 nats over its tap estimate, a vosotros imperative 3, and a counted validity-list spelling gets a half-nat discount. A particularly close fit before alignment can break a tie by up to 2 nats (*cómprate* vs *comparte*). Identical paths keep the ordinary word first (*díganos* vs *dígannos*). Close calls need a 1.5-nat lead unless the gesture is particularly precise or accounts for extra letters (*pásale* vs *pale*). At most one new alternate reaches the strip. Demoting a rare name cannot turn an alternate into a winning swipe.
+
+The usual benchmark skips missing words. To include them, run the separate sample from the repo root.
+
+```sh
+benchmark/typing/swipe-bench.py --derived
+benchmark/typing/swipe-bench.py --derived --noise none
+benchmark/typing/swipe-bench.py es auto:en,es,pt,fr,it
+```
+
+[The sample](swipe-derived-es.tsv) has 32 verb forms, 16 adverbs and 24 diminutives, each swiped 16 times by `swipe_paths.py --words`, seed 1, at 120 Hz. Every repeat starts with no context. `SwipeReplay --sample` scores even the 29 Spanish and 26 Automatic spellings outside HXTM. These hand-picked examples helped tune the filters. They test coverage of these families and don't estimate their frequency or accuracy in everyday text. [SpanishSwipeTest](../../app/src/test/java/com/hex/droid/typing/SpanishSwipeTest.kt) also checks centre paths with and without timestamps, the suggestion filter, personal spellings and language choice.
+
+The baseline is `c7f4192`, with tap derivation and the original swipe decoder. The same sample paths and replay code ran with both builds. Top 4 includes the first choice and three alternatives. Automatic here uses all five languages.
+
+| Typical paths | N | Spanish first | Spanish top 4 | Automatic first | Automatic top 4 |
+|---|---:|---:|---:|---:|---:|
+| Enclitics | 512 | 294 → 433 | 302 → 494 | 299 → 438 | 308 → 488 |
+| Adverbs | 256 | 205 → 249 | 208 → 252 | 202 → 241 | 205 → 250 |
+| Diminutives | 384 | 159 → 361 | 159 → 370 | 187 → 353 | 189 → 370 |
+| All | 1,152 | 658 → 1,043 | 669 → 1,116 | 688 → 1,032 | 702 → 1,108 |
+
+One noisy *mándame* became *mándeme* on both layouts, with *mándame* still in the strip. In Automatic with two languages, first choices improved from 695 to 1,055 and top 4 from 710 to 1,117. With four languages the counts rose from 692 to 1,053 and 707 to 1,115.
+
+With a second draw of typical noise (`swipe_paths.py --seed 1023`, same words and repeats), Spanish first choices rose from 652 to 1,026 and top 4 from 667 to 1,102. Automatic went from 680 to 1,005 and 697 to 1,100. Without noise, all 72 words reached the strip on both layouts. Spanish put 71 first and Automatic 69. Both preferred *díganos* to *dígannos*. Automatic also preferred Italian *liricamente* and *sollecito* to *líricamente* and *solecito*.
+
+The ordinary held-out sentences use their usual context, model membership and English exclusions. These are counts of correct swipes on the Spanish sentences.
+
+| Layout | N | First | Top 4 |
+|---|---:|---:|---:|
+| Spanish | 12,346 | 11,640 → 11,640 | 12,278 → 12,278 |
+| Automatic en,es | 12,717 | 11,910 → 11,911 | 12,619 → 12,620 |
+| Automatic en,es,pt,fr | 12,734 | 11,898 → 11,899 | 12,607 → 12,609 |
+| Automatic en,es,pt,fr,it | 12,736 | 11,878 → 11,879 | 12,600 → 12,602 |
+
+Across all 26 ordinary sets, 39 of 354,618 first choices changed. Seven became correct (*apuntarme* in different layouts and contexts), 32 remained wrong and no correct first choice was lost. Top 4 rose from 351,418 to 351,432. The same sentences recur across layouts, so these are replay counts.
+
+All six other standalone layouts gave identical rankings. In Automatic, English, French, Italian and Portuguese sentences kept their first and top 4 counts. The swipe search skips singular *te* after a *vosotros* command, keeping *ved + te* out of the strip for Italian *vedete*. In the mixed Italian set, *trátate* displaced *trataste* once in fourth place and *apuntarme* gained a first place. The top 4 count held at 16,067 of 16,301.
+
+Host decode and ranking time in milliseconds, paired JDK 21 runs of `SwipeReplay` on the same paths after 200 warm-up gestures. These timings depend on host load. No phone was used.
+
+| Spanish swipes | Median | p90 | p99 |
+|---|---:|---:|---:|
+| Ordinary, Spanish | 0.72 → 0.76 | 2.11 → 2.38 | 4.19 → 4.80 |
+| Ordinary, Automatic (five) | 3.27 → 3.32 | 7.68 → 7.96 | 15.62 → 16.23 |
+| Derived, Spanish | 1.50 → 1.82 | 2.81 → 3.29 | 3.78 → 4.34 |
+| Derived, Automatic (five) | 5.57 → 5.97 | 10.16 → 10.60 | 13.08 → 14.11 |
+
+The Droid APK grew by 16,384 bytes with all typing assets unchanged. The `quality-gate.py all` tap reports match except for elapsed time, including existing failures for German, Italian and Bokmål.
 
 ## Against today's iOS engine
 

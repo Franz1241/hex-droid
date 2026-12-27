@@ -331,7 +331,8 @@ class KeyboardPageTest {
             val keys = if (kind == FieldKind.Text) regular else regular.toMutableList().apply { add(2, BottomKey.Mark) }
             assertEquals(keys, letters.bottom.map { it.first })
             assertEquals(kind.mark, letters.fieldMark)
-            assertEquals(if (kind == FieldKind.Text) 5f else 4f, letters.bottom.toMap()[BottomKey.Space])
+            // A web address field also gives half a cell to its wider ".com" key.
+            assertEquals(when (kind) { FieldKind.Text -> 5f; FieldKind.Email -> 4f; FieldKind.Url -> 3.5f }, letters.bottom.toMap()[BottomKey.Space])
             for (more in listOf(true, false)) {
                 val symbols = letters.copy(symbols = true, more = more)
                 assertEquals(regular, symbols.bottom.map { it.first })

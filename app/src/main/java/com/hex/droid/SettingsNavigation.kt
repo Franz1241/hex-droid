@@ -27,7 +27,7 @@ internal enum class Page(val title: Int, val summary: Int? = null) {
     Layout(R.string.settings_keyboard_layout), Height(R.string.settings_keyboard_height),
     LetterHolds(R.string.hold_letter), Styles(R.string.settings_style),
     Policy(R.string.settings_privacy_policy), Licences(R.string.settings_licences), Licence(R.string.settings_licences),
-    Diagnostics(R.string.diagnostics), Fixes(R.string.learned_pairs), Models(R.string.model_title),
+    Diagnostics(R.string.diagnostics), Fixes(R.string.learned_pairs), Learned(R.string.learned_title), Models(R.string.model_title),
     Replacements(R.string.words_replacements), WordsFile(R.string.words_file), KeyColors(R.string.key_color),
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound),
     HardwareShortcuts(R.string.hardware_shortcut), Transcription(R.string.transcription), ClipLifetimes(R.string.clip_lifetime);
@@ -36,6 +36,7 @@ internal enum class Page(val title: Int, val summary: Int? = null) {
         Language, LanguagesInUse, Layout -> Languages
         Height, LetterHolds, KeyColors, HoldDelays, Holds -> Keys
         Sounds -> Sound
+        Learned -> Typing
         ClipLifetimes -> Clipboard
         Styles, Replacements, WordsFile, Transcription, HardwareShortcuts, Fixes, Models -> Dictation
         Policy, Licences, Diagnostics -> Privacy

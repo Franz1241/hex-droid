@@ -292,7 +292,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             }
             true
         }
-        period = caps.cap(".", context.getString(R.string.keyboard_period), modifier) { ime.engine.type(".") }
+        period = caps.cap(".", context.getString(R.string.keyboard_period), modifier) { typePeriod() }
         period.setOnLongClickListener {
             // TalkBack presents a list instead of the touch grid. Read the preselection first.
             val choices = periodHolds(current).flatten().toMutableList()
@@ -305,7 +305,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             default = ::periodDefault,
             ordered = { swiftKeyLetters(current) }, flicks = { swiftKeyLetters(current) },
             type = { option -> if (option != null) ime.engine.type(option) else period.performClick() })
-        bottomSlides[period] = { ime.engine.type(".") }
+        bottomSlides[period] = { typePeriod() }
         enterKey = caps.cap("", context.getString(R.string.keyboard_return), modifier, 17f, ime.engine::enter)
         enterKey.sound = KeySound.Return
         enterKey.textEntry = false
@@ -370,6 +370,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun swiftKeyLetters(page: KeyboardPage?) = page != null && page.swiftKey && !page.symbols
     val emojiDictates get() = swiftKeyLetters(current)
 
+    /** The period key's tap: ".com" in a web address field's letters, else the period. */
+    private fun typePeriod() { if (current?.domainKey == true) ime.engine.domain() else ime.engine.type(".") }
+
     private fun periodDefault() = when {
         current?.symbols != false -> 0
         current?.swiftKey == true -> LetterFeedback.SWIFTKEY_PERIOD_DEFAULT
@@ -379,8 +382,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun periodHolds(page: KeyboardPage?): List<List<String>> = when {
         page == null || page.symbols -> listOf(LetterFeedback.symbolHolds('.'))
         page.swiftKey -> LetterFeedback.swiftKeyPeriodHolds
-        page.arabic -> LetterFeedback.arabicPeriodHolds
-        else -> LetterFeedback.periodHolds
+        page.arabic -> page.periodHolds(LetterFeedback.arabicPeriodHolds)
+        else -> page.periodHolds(LetterFeedback.periodHolds)
     }
 
     private fun cased(c: Char) = current.let { page ->
@@ -536,6 +539,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         })
         modeKey.contentDescription = context.getString(if (symbols) R.string.keyboard_letters else R.string.keyboard_numbers)
         markKey.label?.text = page.fieldMark
+        period.label?.text = page.periodText
+        period.contentDescription = if (page.domainKey) page.periodText else context.getString(R.string.keyboard_period)
         markKey.contentDescription = when (page.fieldMark) {
             "@" -> context.getString(R.string.keyboard_at)
             "/" -> context.getString(R.string.keyboard_slash)

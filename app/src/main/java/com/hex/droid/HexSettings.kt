@@ -266,7 +266,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Languages, Page.Language, Page.LanguagesInUse, Page.Layout ->
                         LanguageSettings(page, speech, typing, revision, ::open)
-                    Page.Typing -> TypingPage(typing, revision) {
+                    Page.Learned -> LearnedPage(typing, revision)
+                    Page.Typing -> TypingPage(typing, revision, ::open) {
                         if (!testOnHome) PracticeCard(practice) { practice = it }
                     }
                     Page.Keys -> KeysPage(typing, revision, ::open)
@@ -372,6 +373,7 @@ private fun PrivacyPage(speech: SpeechPreferences, typing: TypingPreferences, re
             Entry(stringResource(R.string.diagnostics), stringResource(R.string.diagnostics_detail), action = { open(Page.Diagnostics) })
         }
     }
+    SettingsBackupRows()
     Expandable(R.string.privacy_advanced) {
         if (cloud == null) Label(stringResource(R.string.settings_privacy_cloud), muted = true, size = 14, lines = Int.MAX_VALUE)
         Card {

@@ -29,7 +29,8 @@ import kotlin.math.sqrt
  *    from "tied"; a pause on r can;
  * 5. and weighed with the model's frequency of the word after the word before.
  * A letter without a key reads through the keys a person swipes for it: ß through s, French œ and æ
- * through o and e, a and e (iPhone drops those words). Nothing is built ahead or kept between swipes, and a
+ * through o and e, a and e (iPhone drops those words). A second pass can read a Spanish stem plus ending
+ * from the same mapped index as taps. Nothing is built ahead or kept between swipes, and a
  * read touches only the mapped model and its own arrays, so it may run off the main thread. */
 internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters = Parameters()) {
     /** iPhone's, tuned on synthetic swipes of the autocorrect benchmark's held-out dev sentences (English
@@ -99,7 +100,7 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
     }
 
     /** A reading: the word as the model spells it (lowercase, with its accents), or an extra word as given. */
-    data class Candidate(val text: String, val cost: Double)
+    data class Candidate(val text: String, val cost: Double, val alternateOnly: Boolean = false)
     data class Reading(val candidates: List<Candidate>, val scored: Int)
 
     /** Words read beside the model's, each with its own cost (-ln P): English contractions, which Google
@@ -233,7 +234,8 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
             }
         }
         if (extras != null) for (n in 0 until extras.size) { val c = extras.codes[n]; if (c.size <= 64) consider(c, c.size, -1 - n) }
-        if (words.size == 0) return none
+        val spanish = model.spanishFor(lean)
+        if (words.size == 0 && spanish == null) return none
 
         // 3. A quick point-by-point pass over them all, then the aligned pass for the best.
         val samples = p.samples
@@ -242,15 +244,18 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
         val rowA = DoubleArray(samples); val rowB = DoubleArray(samples)
         val evidenceA = DoubleArray(gesture.evidenceCount + 1); val evidenceB = DoubleArray(gesture.evidenceCount + 1)
         val band = max(1, (p.band * samples).toInt())
-        fun spatial(c: Int, aligned: Boolean): Double {
-            val from = offsets[c]; val to = offsets[c + 1]; val m = to - from
-            for (v in from until to) { val k = sequence[v]; vx[v - from] = keys.x[k]; vy[v - from] = keys.y[k] }
-            resample(vx, vy, m, lengths[c], templateX, templateY)
+        fun pathCost(m: Int, length: Double, aligned: Boolean, edge: Double): Double {
+            resample(vx, vy, m, length, templateX, templateY)
             val location = if (aligned) warpedDistance(gesture.pointsX, gesture.pointsY, templateX, templateY, band, rowA, rowB)
                 else meanSquaredDistance(gesture.pointsX, gesture.pointsY, templateX, templateY)
             val shape = shapeDistance(gesture.shapeX, gesture.shapeY, templateX, templateY)
             val evidence = if (aligned) evidenceCost(vx, vy, m, gesture, p, evidenceA, evidenceB) else 0.0
-            return startCost[sequence[from]] + endCost[sequence[to - 1]] + p.locationWeight * location + p.shapeWeight * shape + evidence
+            return edge + p.locationWeight * location + p.shapeWeight * shape + evidence
+        }
+        fun spatial(c: Int, aligned: Boolean): Double {
+            val from = offsets[c]; val to = offsets[c + 1]; val m = to - from
+            for (v in from until to) { val k = sequence[v]; vx[v - from] = keys.x[k]; vy[v - from] = keys.y[k] }
+            return pathCost(m, lengths[c], aligned, startCost[sequence[from]] + endCost[sequence[to - 1]])
         }
         var pool = IntArray(words.size) { it }
         if (pool.size > p.prefilter) {
@@ -265,15 +270,70 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
 
         val previousWord = previous?.let { model.index(it.lowercase()) } ?: -1
         val scored = ArrayList<Pair<Int, Double>>()
+        var best = Double.POSITIVE_INFINITY
+        var bestPath = -1
         for (q in order.take(max(limit, p.shortlist))) {
             val c = pool[q]
             val word = words[c]
             if (word >= 0 && model.neverSuggest.blocksFollowing(word, swears, previousWord)) continue
-            scored.add(word to spatial(c, aligned = true) + p.lmWeight * lmCost(word, previousWord, extras, lean))
+            val cost = spatial(c, aligned = true) + p.lmWeight * lmCost(word, previousWord, extras, lean)
+            if (cost < best) { best = cost; bestPath = c }
+            scored.add(word to cost)
         }
         scored.sortBy { it.second }
         val candidates = scored.take(limit).map { (word, cost) -> Candidate(if (word >= 0) model.text(word) else extras!!.texts[-1 - word], cost) }
-        return Reading(candidates, words.size)
+        // Score Spanish separately, so a large family of rare forms can't evict ordinary
+        // words from either shortlist. Even the commonest derived verb starts at 12.5
+        // nats before backoff. Skip short gestures and confident ordinary readings.
+        if (spanish == null || gestureLength < 4.0 || best < 13.0)
+            return Reading(candidates, words.size)
+        val key = IntArray(256) { -1 }
+        for (c in SpanishSwipe.INITIALS + 'ü') key[c.code] = keys.first(model.code(c))
+        if ("aeos".none { key[it.code] >= 0 && endCost[key[it.code]] <= SpanishSwipe.EDGE }) return Reading(candidates, words.size)
+        val sx = DoubleArray(64); val sy = DoubleArray(64)
+        resample(gesture.rawX, gesture.rawY, gesture.rawCount, gesture.length, sx, sy)
+        val derived = ArrayList<Candidate>()
+        val bestFit = if (bestPath < 0) Double.POSITIVE_INFINITY else spatial(bestPath, false)
+        val prior = if (model.automatic) -ln(lean.of("es")) else 0.0
+        fun shape(path: IntArray, n: Int, length: Double, aligned: Boolean): Double {
+            for (i in 0 until n) { vx[i] = keys.x[path[i]]; vy[i] = keys.y[path[i]] }
+            return pathCost(n, length, aligned, startCost[path[0]] + endCost[path[n - 1]])
+        }
+        SpanishSwipe(spanish, keys.x, keys.y, startCost, endCost, gestureLength, key, sx, sy).search(
+            quick = { path, n, length -> shape(path, n, length, false) },
+            score = { path, n, length, form, fit, kind ->
+                val text = form.text
+                if (!model.neverSuggest.blocks(text, swears, previousWord) && derived.none { it.text == text }) {
+                    // When the full unwarped path is unusually precise, let it break a
+                    // close frequency tie (comparte / cómprate), even for a model word.
+                    val exact = max(0.0, min(2.0, bestFit) - 2 * fit)
+                    val existing = candidates.firstOrNull { it.text.equals(text, true) }
+                    if (existing != null) {
+                        if (exact > 0 && existing.text == text) derived.add(Candidate(text, existing.cost - exact))
+                    } else {
+                        val penalty = when {
+                            kind == 'D' -> 3.0 // The extra d can lie on the path of a tú form.
+                            kind == 'd' -> 0.0 // Already priced as rare in SpanishSwipe.
+                            model.validCost(text, lean) != null -> -0.5
+                            else -> 2.5
+                        }
+                        val cost = 0.92 + prior + form.cost * 0.125 + penalty
+                        val total = shape(path, n, length, true) + p.lmWeight * cost - exact
+                        // Equal key paths (díganos / dígannos) stay with the model. Also require
+                        // a clear win over a similarly shaped word unless the gesture accounts
+                        // for extra keys the model's reading omits (pásale vs English pale).
+                        val close = exact == 0.0 && total + 1.5 >= best &&
+                            text.length <= (candidates.firstOrNull()?.text?.length ?: 0)
+                        val score = if (bestFit == fit || close) max(best, total) else total
+                        derived.add(Candidate(text, score, alternateOnly = score >= best))
+                    }
+                }
+            })
+        if (derived.isEmpty()) return Reading(candidates, words.size)
+        // One new alternate at most. Don't fill the strip with variants of the same stem.
+        derived.sortBy { it.cost }
+        val keep = derived.take(if (derived.first().cost < best) 2 else 1)
+        return Reading((candidates + keep).sortedBy { it.cost }.distinctBy { it.text }.take(limit), words.size + derived.size)
     }
 
     /** -ln P(word | previous) with the unigram backoff, as the tap decoder's; an extra word's own cost when lower. */
@@ -657,9 +717,14 @@ internal class SwipeReader(private val spatial: SpatialDecoder) {
             if (model.automatic && i >= 0 && model.languageOf(i, model.base) == "en") return false
             return i < 0 || model.unigramCost(i) > COMMON_NAME_COST
         }
-        return candidates.withIndex().sortedWith(compareBy<IndexedValue<SwipeDecoder.Candidate>> {
-            it.value.cost + if (rareName(it.value.text)) NAME_COST else 0.0
-        }.thenBy { it.index }).map { it.value.text }
+        val ranked = candidates.sortedBy { it.cost + if (rareName(it.text)) NAME_COST else 0.0 }
+        // A derived alternate that lost the path comparison shouldn't win just because
+        // a rare name was demoted. Keep it in the strip behind the best ordinary word.
+        if (ranked.firstOrNull()?.alternateOnly == true) {
+            val first = ranked.firstOrNull { !it.alternateOnly }
+            if (first != null) return listOf(first.text) + ranked.filterNot { it === first }.map { it.text }
+        }
+        return ranked.map { it.text }
     }
 
     companion object {

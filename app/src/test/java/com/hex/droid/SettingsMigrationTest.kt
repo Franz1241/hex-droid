@@ -82,7 +82,7 @@ class SettingsMigrationTest {
         saved["layout"] = "es"
         assertTrue(defaults().values.all { it })
         assertFalse(settings().smartQuotes)
-        assertFalse(settings().learnWords)
+        assertTrue(settings().learnWords)
         assertEquals(emptyList<Set<String>>(), writes)
     }
 

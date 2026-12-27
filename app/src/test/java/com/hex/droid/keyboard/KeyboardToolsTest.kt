@@ -7,24 +7,21 @@ import org.junit.Test
 
 class KeyboardToolsTest {
     private fun tools(enabled: Boolean = true, secure: Boolean = false, busy: Boolean = false,
-                      emoji: Boolean = true, hasClip: Boolean = true, canUndo: Boolean = true, history: Boolean = false) =
-        KeyboardTools.tools(enabled = enabled, busy = busy, secure = { secure }, emoji = { emoji },
+                      hasClip: Boolean = true, canUndo: Boolean = true, history: Boolean = false) =
+        KeyboardTools.tools(enabled = enabled, busy = busy, secure = { secure },
             canUndo = { canUndo }, clipboard = { hasClip }, history = { history })
 
     @Test fun withTheLabOffThereAreNoTools() {
         assertEquals(emptyList<StripTool>(), tools(enabled = false))
     }
 
-    @Test fun theStripShowsAllFourWithAClipAndAnAutocorrection() {
-        assertEquals(listOf(StripTool.Emoji, StripTool.Paste, StripTool.Settings, StripTool.Undo), tools())
+    @Test fun theStripShowsPasteAndUndoWithAClipAndAnAutocorrection() {
+        assertEquals(listOf(StripTool.Paste, StripTool.Undo), tools())
     }
 
-    @Test fun emojiAndSettingsShowWithoutAClipOrUndo() {
-        assertEquals(listOf(StripTool.Emoji, StripTool.Settings), tools(hasClip = false, canUndo = false))
-    }
-
-    @Test fun emojiNeedsTheLettersPage() {
-        assertEquals(listOf(StripTool.Paste, StripTool.Settings, StripTool.Undo), tools(emoji = false))
+    @Test fun nothingAKeyOrTheMenuAlreadyOffersIsATool() {
+        // Emoji has its key beside space, and settings its tile in the menu.
+        assertEquals(emptyList<StripTool>(), tools(hasClip = false, canUndo = false))
     }
 
     @Test fun pasteNeedsAClip() {
@@ -38,8 +35,8 @@ class KeyboardToolsTest {
     }
 
     @Test fun passwordFieldsKeepPasteButNeverQueryUndo() {
-        assertEquals(listOf(StripTool.Emoji, StripTool.Paste, StripTool.Settings), tools(secure = true))
-        assertEquals(listOf(StripTool.Clipboard, StripTool.Settings), tools(secure = true, emoji = false, history = true))
+        assertEquals(listOf(StripTool.Paste), tools(secure = true))
+        assertEquals(listOf(StripTool.Clipboard), tools(secure = true, history = true))
     }
 
     @Test fun nothingShowsWhileTheStripIsBusy() {
@@ -49,23 +46,22 @@ class KeyboardToolsTest {
     @Test fun nothingIsReadWithTheLabOffOrWhileTheStripIsBusy() {
         var asked = 0
         val secure = { asked++; false }
-        val emoji = { asked++; true }
         val clipboard = { asked++; true }
         val canUndo = { asked++; true }
         val history = { asked++; true }
-        KeyboardTools.tools(enabled = false, busy = false, secure = secure, emoji = emoji, canUndo = canUndo, clipboard = clipboard,
+        KeyboardTools.tools(enabled = false, busy = false, secure = secure, canUndo = canUndo, clipboard = clipboard,
             history = history)
-        KeyboardTools.tools(enabled = true, busy = true, secure = secure, emoji = emoji, canUndo = canUndo, clipboard = clipboard,
+        KeyboardTools.tools(enabled = true, busy = true, secure = secure, canUndo = canUndo, clipboard = clipboard,
             history = history)
         assertEquals(0, asked)
         // Password fields need no Undo eligibility check, and history needs no system clipboard read.
-        KeyboardTools.tools(enabled = true, busy = false, secure = { asked++; true }, emoji = emoji, canUndo = canUndo,
+        KeyboardTools.tools(enabled = true, busy = false, secure = { asked++; true }, canUndo = canUndo,
             clipboard = clipboard, history = history)
-        assertEquals(3, asked)
-        KeyboardTools.tools(enabled = true, busy = false, secure = secure, emoji = emoji, canUndo = canUndo, clipboard = clipboard,
+        assertEquals(2, asked)
+        KeyboardTools.tools(enabled = true, busy = false, secure = secure, canUndo = canUndo, clipboard = clipboard,
             history = history)
         // History replaces Paste, so the system clipboard is never queried.
-        assertEquals(7, asked)
+        assertEquals(5, asked)
     }
 
     @Test fun anEmptyFieldKeepsItsLineForTheTools() {
@@ -87,9 +83,9 @@ class KeyboardToolsTest {
 
     @Test fun clipboardReplacesPasteWithClipboardHistoryOn() {
         for (hasClip in listOf(true, false))
-            assertEquals(listOf(StripTool.Emoji, StripTool.Clipboard, StripTool.Settings, StripTool.Undo),
+            assertEquals(listOf(StripTool.Clipboard, StripTool.Undo),
                 tools(history = true, hasClip = hasClip))
         assertTrue(StripTool.Clipboard !in tools(history = false))
-        assertEquals(listOf(StripTool.Emoji, StripTool.Clipboard, StripTool.Settings), tools(history = true, secure = true))
+        assertEquals(listOf(StripTool.Clipboard), tools(history = true, secure = true))
     }
 }

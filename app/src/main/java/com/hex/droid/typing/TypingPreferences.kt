@@ -192,10 +192,16 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(SWIFTKEY_LAYOUT, false)
         set(value) { prefs.edit().putBoolean(SWIFTKEY_LAYOUT, value).apply() }
     /** Learn new words: a spelling no dictionary knows that you keep as typed (its chip tapped over a
-     * correction, or the correction undone) joins Android's personal dictionary ([LearnedWords], #3020). Off by default. */
+     * correction, or the correction undone), or leave as typed [TypingMemory.LEARN_AFTER] times, joins Android's
+     * personal dictionary ([LearnedWords], #3020). On by default. */
     var learnWords: Boolean
-        get() = prefs.getBoolean(LEARN_WORDS, false)
+        get() = prefs.getBoolean(LEARN_WORDS, true)
         set(value) { prefs.edit().putBoolean(LEARN_WORDS, value).apply() }
+    /** Put words I use first: the strip offers the words and next words you type most ahead of the books'
+     * ([WordUse]). On by default. */
+    var learnUse: Boolean
+        get() = prefs.getBoolean(LEARN_USE, true)
+        set(value) { prefs.edit().putBoolean(LEARN_USE, value).apply() }
     /** Adaptive touch: the decoder reads taps with your own key centres once it has learned them
      * ([AdaptiveTouch], kept by [AdaptiveTouchStore]). Off by default. */
     var adaptiveTouch: Boolean
@@ -383,22 +389,60 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(TEST_KEYBOARD_ON_HOME, false)
         set(value) { prefs.edit().putBoolean(TEST_KEYBOARD_ON_HOME, value).apply() }
 
-    // Remember only explicit rejection of this exact pair in this language; never save typed text.
+    // Corrections turned down before they were kept readable: only a hash of each pair, which still counts.
     private fun pair(language: String, original: String, replacement: String): String {
-        // A smart apostrophe counts as the straight one it replaces, so rejecting a fix twice still
-        // blocks it when the keyboard inserts the fix's curly spelling.
-        val bytes = (language + "\u0000" + original.lowercase(Locale.ROOT).replace('\u2019', '\'') + "\u0000" +
-            replacement.lowercase(Locale.ROOT).replace('\u2019', '\'')).toByteArray()
+        val bytes = (language + "\u0000" + TypingMemory.plain(original) + "\u0000" + TypingMemory.plain(replacement)).toByteArray()
         return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
     }
+    /** The corrections you undid, newest last, readable so Typing › What Hex has learned can show and delete them. */
+    var rejections: List<TypingMemory.Rejected>
+        get() = TypingMemory.rejected(prefs.getString(REJECTIONS, null))
+        set(value) { prefs.edit().putString(REJECTIONS, TypingMemory.encodeRejected(value)).apply() }
     /** A fix turned down twice. Automatic's are kept as its own whichever languages it types, and one turned down on a
      * layout of any of them counts there too. */
-    fun blocked(language: String, original: String, replacement: String) =
-        (listOf(language.substringBefore(':')) + if (isAutomatic(language)) languagesOf(language) else emptyList())
-            .any { prefs.getInt(pair(it, original, replacement), 0) >= 2 }
+    fun blocked(language: String, original: String, replacement: String): Boolean {
+        val languages = listOf(language.substringBefore(':')) + if (isAutomatic(language)) languagesOf(language) else emptyList()
+        return TypingMemory.blocks(rejections, languages, original, replacement) ||
+            languages.any { prefs.getInt(pair(it, original, replacement), 0) >= TypingMemory.BLOCK_AFTER }
+    }
     fun undo(language: String, original: String, replacement: String) {
-        val key = pair(language.substringBefore(':'), original, replacement)
-        prefs.edit().putInt(key, (prefs.getInt(key, 0) + 1).coerceAtMost(2)).apply()
+        rejections = TypingMemory.reject(rejections, language.substringBefore(':'), original, replacement)
+    }
+    /** How many corrections were turned down before the list was readable, and forgetting them. */
+    val unreadableRejections: Int get() = prefs.all.count { (key, value) -> hashed(key, value) }
+    fun forgetUnreadableRejections() {
+        val edit = prefs.edit()
+        for ((key, value) in prefs.all) if (hashed(key, value)) edit.remove(key)
+        edit.apply()
+    }
+    private fun hashed(key: String, value: Any?) = value is Int && key.length == 44 && key.endsWith("=")
+
+    /** Unknown spellings left as typed and still being counted, oldest first. */
+    var seenWords: List<TypingMemory.Seen>
+        get() = TypingMemory.seen(prefs.getString(SEEN_WORDS, null))
+        set(value) { prefs.edit().putString(SEEN_WORDS, TypingMemory.encodeSeen(value)).apply() }
+    /** [word] was left as typed once more in [language]: how many times now. */
+    fun seen(language: String, word: String): Int {
+        val (list, count) = TypingMemory.see(seenWords, language, word)
+        if (count > 0) seenWords = list
+        return count
+    }
+    /** [word] is no longer counted: it was learned, or taken off the list. */
+    fun unsee(word: String, language: String? = null) {
+        val list = seenWords
+        val next = TypingMemory.unsee(list, language, word)
+        if (next.size != list.size) seenWords = next
+    }
+    /** Words taken back out of the dictionary: never added again by counting, only when you keep one yourself. */
+    var forgottenWords: List<String>
+        get() = TypingMemory.forgotten(prefs.getString(FORGOTTEN_WORDS, null))
+        set(value) { prefs.edit().putString(FORGOTTEN_WORDS, value.joinToString("\n")).apply() }
+    fun forgets(word: String) = TypingMemory.plain(word) in forgottenWords
+    fun forgetWord(word: String) { forgottenWords = TypingMemory.forget(forgottenWords, word); unsee(word) }
+    fun keepWord(word: String) {
+        val list = forgottenWords
+        if (TypingMemory.plain(word) in list) forgottenWords = list - TypingMemory.plain(word)
+        unsee(word)
     }
     companion object {
         const val SUGGEST_SWEAR_WORDS = "suggestSwearWords"
@@ -425,6 +469,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val LAYOUT = "layout"
         const val LAYOUT_VARIANTS = "layoutVariants"
         const val LEARN_WORDS = "learnWords"
+        const val LEARN_USE = "learnUse"
+        const val REJECTIONS = "rejections"
+        const val SEEN_WORDS = "seenWords"
+        const val FORGOTTEN_WORDS = "forgottenWords"
         const val ADAPTIVE_TOUCH = "adaptiveTouch"
         const val FAST_TAPS = "fastTaps"
         const val FAST_TAPS_GAIN = "fastTapsGain"

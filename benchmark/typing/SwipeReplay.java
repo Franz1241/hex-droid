@@ -9,14 +9,16 @@ import java.util.zip.GZIPInputStream;
 /** Replays swipe_paths.py's paths through the keyboard's swipe reader (SwipeReader: SwipeDecoder with English's
  * contractions, never-suggest, then the rare-name ranking) on the host JVM or, with app_process, against the
  * installed APK. Never built into Hex.
- *   SwipeReplay MODEL.hextm LANG PATHS.tsv.gz [WORDS.tsv] [--outside LIST] [--reference]
+ *   SwipeReplay MODEL.hextm LANG PATHS.tsv.gz [WORDS.tsv] [--outside LIST] [--reference] [--sample]
  * Prints top-1/3/4 of the decoder's readings and of the keyboard's ranking, by frequency and length as the iPhone
  * replay does, and the time per swipe. WORDS.tsv gets each word's first four readings, the keyboard's then the decoder's.
  * LIST (one lowercase word per line) holds words an earlier model lacked: they are swiped whether or not this model
- * has them and scored on their own, apart from the rest, so a model that adds them is measured on both. */
+ * has them and scored on their own, apart from the rest, so a model that adds them is measured on both.
+ * With --sample, score every path independently, including words outside the frequency model. */
 public final class SwipeReplay {
     public static void main(String[] args) throws Exception {
         boolean reference = false;
+        boolean sample = false;
         Set<String> listed = new HashSet<>();
         List<String> positional = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -24,6 +26,7 @@ public final class SwipeReplay {
                 for (String w : java.nio.file.Files.readAllLines(new File(args[++i]).toPath(), java.nio.charset.StandardCharsets.UTF_8))
                     if (!w.isEmpty() && !w.startsWith("#")) listed.add(w);
             } else if (args[i].equals("--reference")) reference = true;
+            else if (args[i].equals("--sample")) sample = true;
             else positional.add(args[i]);
         }
         args = positional.toArray(new String[0]);
@@ -63,7 +66,10 @@ public final class SwipeReplay {
                     if (pass == 1) total++;
                     int index = model.index(word);
                     boolean isListed = listed.contains(word);
-                    if (index < 0 && !extra.contains(word) && !isListed) { if (pass == 1) outside++; continue; }
+                    if (index < 0 && !extra.contains(word) && !isListed) {
+                        if (pass == 1) outside++;
+                        if (!sample) continue;
+                    }
                     String[] pts = f[4].split(" ");
                     int n = Math.min(pts.length, xs.length);
                     for (int i = 0; i < n; i++) {
@@ -74,7 +80,9 @@ public final class SwipeReplay {
                         ts[i] = Double.parseDouble(p[2]);
                     }
                     // The Automatic model also reads the sentence so far, as the keyboard does (LanguageLean).
-                    if (!f[0].equals(sentence)) { sentence = f[0]; before.setLength(0); }
+                    // --words repeats the same isolated word under one sentence id.
+                    // Each swipe starts with the layout's initial language weights.
+                    if (sample || !f[0].equals(sentence)) { sentence = f[0]; before.setLength(0); }
                     if (previous != null && !before.toString().endsWith(" " + previous + " ")) before.append(' ').append(previous).append(' ');
                     LanguageLean lean = model.lean(before.toString());
                     before.append(' ').append(word).append(' ');
@@ -89,7 +97,8 @@ public final class SwipeReplay {
                     List<String> keyboard = new ArrayList<>();
                     for (String r : ranked) keyboard.add(r.toLowerCase(Locale.ROOT));
                     int length = word.replace("'", "").length();
-                    rows.add(new long[]{index >= 0 ? rank[index] : 999, length, hit(decoded, word), hit(keyboard, word), isListed ? 1 : 0});
+                    rows.add(new long[]{index >= 0 ? rank[index] : sample ? Integer.MAX_VALUE : 999,
+                            length, hit(decoded, word), hit(keyboard, word), isListed ? 1 : 0});
                     if (isListed) listedSwiped++;
                     if (words != null) words.println(f[0] + "\t" + f[1] + "\t" + word + "\t" + String.join(" ", keyboard.subList(0, Math.min(4, keyboard.size())))
                         + "\t" + String.join(" ", decoded.subList(0, Math.min(4, decoded.size()))));

@@ -14,7 +14,7 @@ class MenuKeyLabelTest {
             val file = File(dir, "strings_keyboard.xml").takeIf { it.isFile } ?: return@mapNotNull null
             val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).getElementsByTagName("string")
             (0 until strings.length).map { strings.item(it) as org.w3c.dom.Element }
-                .firstOrNull { it.getAttribute("name") == "keyboard_menu_open" }?.let { dir.name to it.textContent }
+                .firstOrNull { it.getAttribute("name") == "keyboard_menu_more" }?.let { dir.name to it.textContent }
         }.toMap()
 
     @Test fun theMenuKeyPointsNowhereInAnyLanguage() {

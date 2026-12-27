@@ -78,6 +78,7 @@ import com.hex.droid.typing.AdaptiveTouchStore
 import com.hex.droid.typing.FastTaps
 import com.hex.droid.typing.ImportedWords
 import com.hex.droid.typing.PersonalDictionary
+import com.hex.droid.typing.WordUseStore
 import com.hex.droid.typing.PersonalWords
 import com.hex.droid.typing.SpatialDecoder
 import com.hex.droid.typing.TypingModel
@@ -183,7 +184,7 @@ class HexKeyboard : InputMethodService() {
             adaptiveTouch = { if (feedback.adaptiveTouch) AdaptiveTouchStore.get(this) else null },
             fastTaps = { if (feedback.fastTaps) FastTaps(feedback.fastTapsGain) { feedback.fastTapsGain = it } else null },
             swipeUnavailable = ::swipeUnavailable,
-            learnWord = ::learnWord, diagnostics = timings)
+            learnWord = ::learnWord, wordUse = { if (feedback.learnUse) WordUseStore.get(this) else null }, diagnostics = timings)
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
@@ -532,6 +533,7 @@ class HexKeyboard : InputMethodService() {
         // Another type in the same box: back to its keys, as a new field opens (configureTyping draws them).
         if (typeChanged) view?.closeMenu(configure = false)
         engine.configureTyping()
+        engine.keysShown()
         view?.status(capture.phase, idleHint())
         if (BuildConfig.DIAGNOSTICS) Diagnostics.keyboardShown(this, info.packageName, engine.secure) { view?.notice(it) }
         viewing = true
@@ -667,7 +669,7 @@ class HexKeyboard : InputMethodService() {
                 val strip = view ?: return@post
                 if (strip.shownNotice != null) return@post
                 val note = StripNotice(getString(R.string.keyboard_note_learned, word), getString(R.string.keyboard_note_dismiss),
-                    tap = { words.execute { PersonalDictionary.remove(contentResolver, word, language); added.remove(key) } },
+                    tap = { feedback.forgetWord(word); words.execute { PersonalDictionary.remove(contentResolver, word, language); added.remove(key) } },
                     dismiss = {})
                 strip.notice(note)
                 main.postDelayed({ if (view?.shownNotice === note) view?.notice(null) }, LEARNED_NOTICE_MS)
@@ -937,7 +939,11 @@ class HexKeyboard : InputMethodService() {
     /** Whether Hex types a physical key into the editor itself: a field the model reads words and corrections for, and
      * never under the voice bar, which has no text to type into. */
     private fun typesHardwareKeys() = bar == null && engine.hardwareTyping
-    override fun onFinishInputView(finishingInput: Boolean) { leaveEditor(finishingInput); super.onFinishInputView(finishingInput) }
+    override fun onFinishInputView(finishingInput: Boolean) {
+        // Typing › Put words I use first: the counts are written as the keys go away, never per key.
+        words.execute { WordUseStore.save(this) }
+        leaveEditor(finishingInput); super.onFinishInputView(finishingInput)
+    }
     override fun onFinishInput() {
         RecentDictations.passwordEditor = false
         RecentDictations.editorAllowsLearning = true

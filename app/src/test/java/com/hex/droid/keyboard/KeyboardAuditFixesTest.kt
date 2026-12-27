@@ -67,6 +67,8 @@ class KeyboardAuditFixesTest {
         var cursorStart = selStart
         var cursorEnd = selEnd
         var staleSnapshotBefore: String? = null
+        /** An editor still starting up: it answers "no capital" whatever its text. */
+        var silentCaps = false
         val selections = ArrayList<Pair<Int, Int>>()
         override val connected = true
 
@@ -83,6 +85,7 @@ class KeyboardAuditFixesTest {
             if (cursorStart == cursorEnd) "" else text.substring(minOf(cursorStart, cursorEnd), maxOf(cursorStart, cursorEnd))
 
         override fun capsMode(mask: Int): Int {
+            if (silentCaps) return 0
             val beforeText = before(64)
             return if (beforeText.isEmpty() || beforeText.endsWith(". ") || beforeText.endsWith("\n")) mask else 0
         }
@@ -186,6 +189,8 @@ class KeyboardAuditFixesTest {
         val prefs = TypingPreferences(MemoryPrefs())
         val editor = FakeEditor(initial, selStart, selEnd)
         val surface = RecordingSurface()
+        val learned = ArrayList<String>()
+        var use: com.hex.droid.typing.WordUse? = null
         var now = 1_000L
         val grid = layoutGrid(lang.layoutCode)
         val engine = KeyboardEngine(
@@ -197,6 +202,8 @@ class KeyboardAuditFixesTest {
             clock = { now },
             main = null,
             adaptiveTouch = { adaptive },
+            learnWord = { word, _ -> learned += word },
+            wordUse = { use },
         ).also {
             it.surface = surface
             val info = EditorInfo().apply {
@@ -398,6 +405,74 @@ class KeyboardAuditFixesTest {
         assertTrue(delete.select(0))
     }
 
+    private fun sentences(caps: Int = 0) = EditorInfo().apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        initialSelStart = 0; initialSelEnd = 0; initialCapsMode = caps
+    }
+
+    @Test fun anEmptyFieldOpensWithACapitalEvenWhenItsEditorCannotAnswerYet() {
+        val h = Harness("")
+        h.editor.silentCaps = true
+        // The field said so itself as it opened.
+        h.engine.startInput(sentences(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertTrue(h.engine.uppercase)
+        // It said nothing, and its editor answers only once the keys show: they ask again.
+        h.engine.startInput(sentences())
+        assertFalse(h.engine.uppercase)
+        h.editor.silentCaps = false
+        h.engine.keysShown()
+        assertTrue(h.engine.uppercase)
+    }
+
+    @Test fun theOpeningCapitalGoesWithTheFirstLetter() {
+        val h = Harness("")
+        h.editor.silentCaps = true
+        h.engine.startInput(sentences(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        h.engine.configureTyping()
+        h.editor.silentCaps = false
+        h.tap("h")
+        assertFalse(h.engine.uppercase)
+    }
+
+    @Test fun deletingAMistakenSpaceBringsTheWordsSuggestionsBack() {
+        val h = Harness("the ")
+        h.tap("scre")
+        val typing = h.surface.lastShown.mapNotNull { it?.text }
+        assertTrue(typing.toString(), typing.isNotEmpty())
+        h.engine.space()
+        val text = h.editor.text.toString()
+        assertTrue(text, text.endsWith(" "))
+        h.engine.delete()
+        assertEquals("the scre", h.editor.text.toString())
+        val back = h.surface.lastShown.mapNotNull { it?.text }
+        assertTrue(back.toString(), back.any { it.startsWith("scre") && it.length > 4 })
+        // The word goes on: more letters still narrow the suggestions, and the next space keeps what is typed.
+        h.tap("en")
+        assertTrue(h.surface.lastShown.mapNotNull { it?.text }.toString(), h.surface.lastShown.any { it?.text == "screen" })
+    }
+
+    @Test fun aWordSpaceLeftAloneIsResumedToo() {
+        val h = Harness("")
+        h.tap("keyb")
+        h.engine.space()
+        val text = h.editor.text.toString()
+        h.engine.delete()
+        val back = h.surface.lastShown.mapNotNull { it?.text }
+        assertTrue(back.toString(), back.any { it.lowercase().startsWith("keyb") && it.length > 4 })
+    }
+
+    @Test fun deletingASpaceInsideOrAfterOtherTextResumesNothing() {
+        // The cursor is in the middle of a word once the space goes: no word is in progress.
+        val inside = Harness("foo bar", selStart = 4, selEnd = 4)
+        inside.engine.delete()
+        assertEquals("foobar", inside.editor.text.toString())
+        assertTrue(inside.surface.lastShown.all { it == null })
+        // A number is not a word.
+        val number = Harness("123 ")
+        number.engine.delete()
+        assertTrue(number.surface.lastShown.all { it == null })
+    }
+
     @Test fun shiftPlusSymbolsChordNeverJumpsToMoreSymbolsOrLocksAllCaps() {
         val h = Harness("hello ")
         assertFalse(h.engine.uppercase)
@@ -557,5 +632,134 @@ class KeyboardAuditFixesTest {
         assertTrue(field.takes(id, connected = true, secure = false))
         field.started("app.chat", sameField = false)
         assertFalse(field.takes(id, connected = true, secure = false))
+    }
+
+    @Test fun aSpaceAfterASymbolGoesBackToTheLetters() {
+        val h = Harness("Really")
+        h.engine.mode()
+        assertEquals(true, h.surface.lastPage?.symbols)
+        h.engine.type(".")
+        assertEquals(true, h.surface.lastPage?.symbols)
+        h.engine.space()
+        assertEquals("Really. ", h.editor.text.toString())
+        assertEquals(false, h.surface.lastPage?.symbols)
+        // A new sentence: the letters come back with their capital.
+        assertTrue(h.engine.uppercase)
+    }
+
+    @Test fun aSpaceAloneOnTheSymbolsStaysThere() {
+        val h = Harness("a")
+        h.engine.mode()
+        h.engine.space()
+        assertEquals(true, h.surface.lastPage?.symbols)
+        // Each visit to the symbols counts on its own.
+        h.engine.type("5"); h.engine.mode(); h.engine.mode()
+        h.engine.space()
+        assertEquals(true, h.surface.lastPage?.symbols)
+        h.engine.type(","); h.engine.type("5")
+        h.engine.space()
+        assertEquals(false, h.surface.lastPage?.symbols)
+    }
+
+    @Test fun aWebAddressFieldHasComWhereThePeriodIs() {
+        val h = Harness("")
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            initialSelStart = 0; initialSelEnd = 0
+        })
+        h.engine.configureTyping()
+        val page = h.surface.lastPage!!
+        assertTrue(page.domainKey)
+        assertEquals(".com", page.periodText)
+        assertEquals(10f, page.bottom.sumOf { it.second.toDouble() }.toFloat(), 1e-4f)
+        // A still hold selects the plain period, where the comma is elsewhere.
+        val holds = page.periodHolds(LetterFeedback.periodHolds).flatten()
+        assertEquals(".", holds[LetterFeedback.PERIOD_DEFAULT])
+        assertFalse("," in holds)
+        h.tap("github"); h.engine.domain()
+        assertEquals("github.com", h.editor.text.toString())
+        h.engine.type("/"); h.tap("www"); h.engine.type("."); h.engine.domain()
+        assertEquals("github.com/www.com", h.editor.text.toString())
+        // Its symbols page, and any other field, keep the period.
+        h.engine.mode()
+        assertEquals(".", h.surface.lastPage!!.periodText)
+        assertEquals(".", Harness("").surface.lastPage!!.periodText)
+    }
+
+    @Test fun anUnknownWordLeftAsTypedThreeTimesIsLearned() {
+        val h = Harness("")
+        repeat(2) { h.tap("zorblat"); h.engine.space() }
+        assertEquals("Zorblat zorblat ", h.editor.text.toString())
+        assertTrue(h.learned.isEmpty())
+        assertEquals(listOf(2), h.prefs.seenWords.filter { it.word == "zorblat" }.map { it.count })
+        h.tap("zorblat"); h.engine.type(",")
+        assertEquals(listOf("zorblat"), h.learned)
+        assertTrue(h.prefs.seenWords.isEmpty())
+        // A known word is never counted.
+        h.engine.space(); h.tap("the"); h.engine.space()
+        assertTrue(h.prefs.seenWords.isEmpty())
+    }
+
+    @Test fun aWordTakenBackOutIsNotCountedAgainAndTheSwitchStopsIt() {
+        val h = Harness("x ")
+        h.prefs.forgetWord("zorblat")
+        repeat(3) { h.tap("zorblat"); h.engine.space() }
+        assertTrue(h.learned.isEmpty()); assertTrue(h.prefs.seenWords.isEmpty())
+        h.prefs.learnWords = false
+        repeat(3) { h.tap("quxnar"); h.engine.space() }
+        assertTrue(h.learned.isEmpty()); assertTrue(h.prefs.seenWords.isEmpty())
+    }
+
+    @Test fun anUndoneCorrectionIsKeptReadable() {
+        val h = Harness("")
+        h.prefs.undo("en", "Teh", "The"); h.prefs.undo("en", "teh", "the")
+        assertEquals(listOf(com.hex.droid.typing.TypingMemory.Rejected("en", "teh", "the", 2)), h.prefs.rejections)
+        assertTrue(h.prefs.blocked("en", "teh", "the"))
+        assertTrue(h.prefs.blocked("auto:en,es", "teh", "the"))
+        h.prefs.rejections = emptyList()
+        assertFalse(h.prefs.blocked("en", "teh", "the"))
+    }
+
+    @Test fun wordsYouUseComeFirstInTheStrip() {
+        val plain = Harness("")
+        plain.tap("scre")
+        val books = plain.surface.lastShown.mapNotNull { it?.text }
+        val use = com.hex.droid.typing.WordUse()
+        val h = Harness("")
+        h.use = use
+        h.engine.startInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; initialSelStart = 0; initialSelEnd = 0 })
+        h.engine.configureTyping()
+        // Typed out three times, each one counted once whatever ends it.
+        h.tap("screwdriver"); h.engine.space()
+        h.tap("screwdriver"); h.engine.type(","); h.engine.space()
+        h.tap("screwdriver"); h.engine.type("."); h.engine.space()
+        assertEquals(listOf("screwdriver" to 3), use.top(5))
+        h.tap("scre")
+        val mine = h.surface.lastShown.mapNotNull { it?.text }
+        assertFalse(books.toString(), books.any { it.equals("screwdriver", ignoreCase = true) })
+        assertTrue(mine.toString(), mine.any { it.equals("screwdriver", ignoreCase = true) })
+        // What space commits is decided as before: the count only orders the strip.
+        h.engine.space()
+        plain.engine.space()
+        assertEquals(plain.editor.text.toString().lowercase(), h.editor.text.toString().takeLast(plain.editor.text.length).lowercase())
+    }
+
+    @Test fun theWordYouUsuallyTypeNextIsOfferedFirstAndNothingIsCountedInAPasswordField() {
+        val use = com.hex.droid.typing.WordUse()
+        val h = Harness("")
+        h.use = use
+        h.engine.startInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; initialSelStart = 0; initialSelEnd = 0 })
+        h.engine.configureTyping()
+        repeat(2) { h.tap("good"); h.engine.space(); h.tap("screwdriver"); h.engine.space() }
+        h.tap("good"); h.engine.space()
+        // The strip's middle slot is its first choice.
+        assertEquals("screwdriver", h.surface.lastShown.getOrNull(1)?.text?.lowercase())
+        val before = use.top(50)
+        h.engine.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; initialSelStart = 0; initialSelEnd = 0
+        })
+        h.engine.configureTyping()
+        repeat(4) { h.tap("good"); h.engine.space() }
+        assertEquals(before, use.top(50))
     }
 }

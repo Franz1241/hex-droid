@@ -63,6 +63,7 @@ class SettingsNavigationTest {
             Page.Dictation to listOf(Page.Transcription, Page.Models, Page.Styles, Page.Fixes, Page.HardwareShortcuts,
                 Page.Replacements, Page.WordsFile),
             Page.Sound to listOf(Page.Sounds),
+            Page.Typing to listOf(Page.Learned),
             Page.Clipboard to listOf(Page.ClipLifetimes),
             Page.Privacy to listOf(Page.Policy, Page.Diagnostics, Page.Licences),
             Page.Licences to listOf(Page.Licence)

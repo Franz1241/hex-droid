@@ -40,7 +40,6 @@
     <string name="keyboard_suggest">Подсказка %1$s</string>
     <string name="keyboard_suggest_emoji">Подсказка эмодзи %1$s</string>
     <string name="keyboard_menu">Меню Hex</string>
-    <string name="keyboard_menu_open">Меню Hex</string>
     <string name="keyboard_menu_done">Готово</string>
     <string name="keyboard_numbers">Цифры и символы</string>
     <string name="keyboard_letters">Буквы</string>

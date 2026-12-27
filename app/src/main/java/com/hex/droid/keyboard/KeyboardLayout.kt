@@ -34,6 +34,9 @@ internal enum class FieldKind(val mark: String?) {
     }
 }
 
+/** What a web address field's period key types. */
+internal const val DOMAIN = ".com"
+
 internal enum class BottomKey { Mode, Emoji, Mark, Space, Period, Enter }
 
 /** What the keys show: one page of one layout, with shift, the enter key and the field's kind. */
@@ -107,12 +110,21 @@ internal data class KeyboardPage(
         else -> null
     }
 
+    /** A web address field's letters page has ".com" where the period is: the ending most addresses take. The plain
+     * period is what holding the key selects ([periodHolds]). */
+    val domainKey: Boolean get() = !symbols && pad == null && kind == FieldKind.Url
+    val periodText: String get() = if (domainKey) DOMAIN else "."
+    /** What holding the period shows on the letters: the usual marks, with the period in the comma's place (the one a
+     * still hold selects) where the key itself types ".com". */
+    fun periodHolds(usual: List<List<String>>): List<List<String>> =
+        if (domainKey) usual.map { row -> row.map { if (it == "," || it == "،") "." else it } } else usual
+
     /** Ten cells. SwiftKey's second symbols page adds its four marks after space. */
     val bottom: List<Pair<BottomKey, Float>> get() = buildList {
         add(BottomKey.Mode to KeyboardMetrics.MODE)
         if (!symbols || !swiftKey) add(BottomKey.Emoji to 1f)
         if (fieldMark != null) add(BottomKey.Mark to 1f)
-        val period = if (bottomMarks.isEmpty()) 1f else 0f
+        val period = if (bottomMarks.isNotEmpty()) 0f else if (domainKey) KeyboardMetrics.DOMAIN else 1f
         val used = sumOf { it.second.toDouble() }.toFloat()
         add(BottomKey.Space to 10f - used - KeyboardMetrics.ENTER - period - bottomMarks.length)
         if (period > 0) add(BottomKey.Period to period)
@@ -161,6 +173,8 @@ internal object KeyboardMetrics {
 
     const val MODE = 1.5f
     const val ENTER = 1.5f
+    /** The ".com" key of a web address field, in cells. */
+    const val DOMAIN = 1.5f
     /** The emoji grid's cell, as Gboard's (a 45 dp row pitch, nine across in portrait). */
     const val EMOJI_CELL = 45f
     const val EMOJI_CELL_LANDSCAPE = 38f

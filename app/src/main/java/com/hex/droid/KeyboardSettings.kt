@@ -19,7 +19,7 @@ import com.hex.droid.typing.TypingPreferences
 import com.hex.droid.words.ImportedWordsRows
 
 @Composable
-internal fun TypingPage(typing: TypingPreferences, revision: Int, practice: @Composable () -> Unit) {
+internal fun TypingPage(typing: TypingPreferences, revision: Int, open: (Page) -> Unit, practice: @Composable () -> Unit) {
     val context = LocalContext.current
     val autocorrect = remember(revision) { typing.autocorrect }
     val swipe = remember(revision) { typing.swipe }
@@ -51,6 +51,11 @@ internal fun TypingPage(typing: TypingPreferences, revision: Int, practice: @Com
     Section(R.string.words_section) {
         Toggle(stringResource(R.string.learn_words), stringResource(R.string.learn_words_detail),
             remember(revision) { typing.learnWords }) { typing.learnWords = it }
+        Rule()
+        Toggle(stringResource(R.string.learn_use), stringResource(R.string.learn_use_detail),
+            remember(revision) { typing.learnUse }) { typing.learnUse = it }
+        Rule()
+        Entry(stringResource(R.string.learned_title), stringResource(R.string.learned_summary), action = { open(Page.Learned) })
         Rule()
         Entry(stringResource(R.string.settings_personal_dictionary), stringResource(R.string.settings_personal_dictionary_detail), "↗", {
             try {

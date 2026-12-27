@@ -236,6 +236,8 @@ internal class SpatialDecoder(val model: TypingModel) {
         val literal = model.index(typed)
         val personal = personal?.takeIf { it.size > 0 }
         val yours = personal?.index(typed) ?: -1
+        // A recognized diminutive is literal-only. Don't even offer a nearby correction.
+        if (model.diminutive(typed)) return none
         val knownLiteral = literal >= 0 || model.known(typed) || yours >= 0
         // A rare word the books use, outside the model: what it costs by its count, not a known word's.
         val listed = if (literal < 0 && yours < 0) model.validCost(typed, lean) else null
@@ -257,6 +259,14 @@ internal class SpatialDecoder(val model: TypingModel) {
         // iOS applies the language score only to the five best spatial readings.
         if (!held) for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous).sortedWith(spatialOrder).take(scored)) if (w != literal)
             readings.add(Reading(model.text(w), spatial + lmWeight * model.languageCost(previous, w, lean), model.frequencyCost(w)))
+        if (!held && yours < 0 && model.spanish != null) {
+            val accent = spanishAccent(typed, literal, knownLiteral, listed, previous, lean, swears, cost - lmWeight * lm)
+            if (accent != null) {
+                val existing = readings.indexOfFirst { it.text == accent.text }
+                if (existing < 0) readings.add(accent)
+                else if (readings[existing].cost > accent.cost) readings[existing] = accent
+            }
+        }
         if (!held && personal != null) for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous, personal).sortedWith(spatialOrder).take(3))
             if (w != yours) readings.add(Reading(personal.text(w), spatial + lmWeight * USER_WORD_COST, (USER_WORD_COST * 8).toInt()))
         if (!held && taps.size >= 3) {
@@ -351,6 +361,32 @@ internal class SpatialDecoder(val model: TypingModel) {
             }
         }
         return Decision(replace, shown.take(3))
+    }
+
+    // A verified missing acute explains every key without a slip. Keep the books' own
+    // evidence for a real Spanish homograph (tomate). A guest's -mente adverb on its
+    // own can be Spanish, but preserve it after a word Spanish doesn't write.
+    private fun spanishAccent(typed: String, literal: Int, known: Boolean, listed: Double?, previous: Int,
+                              lean: LanguageLean, swears: Boolean, spatial: Double): Reading? {
+        val form = model.spanishFor(lean)?.form(typed) ?: return null
+        if (form.text == typed || model.neverSuggest.blocks(form.text, swears, previous)) return null
+        val actual = model.cost(form.text, null, lean) ?: model.validCost(form.text, lean)
+        val penalty = if (model.automatic) -kotlin.math.ln(lean.of("es")) else 0.0
+        val estimate = form.cost * 0.125 + 0.92 + penalty
+        val score = when {
+            literal >= 0 && model.has(typed, "es") -> actual ?: return null
+            literal >= 0 -> {
+                if (!typed.endsWith("mente") || !stray(literal, lean) ||
+                    previous >= 0 && !model.has(model.text(previous), "es")) return null
+                actual ?: return null
+            }
+            // A listed short form in another language (Italian ditele) outranks a
+            // speculative parse. Names and uncounted spellings always keep their reading.
+            known && (listed == null || actual == null && typed.length < 7 &&
+                model.automatic && model.wordCost(typed, "es") == null) -> return null
+            else -> minOf(estimate, actual ?: estimate)
+        }
+        return Reading(form.text, spatial + lmWeight * score, form.cost)
     }
 
     // Whether a word typed without an accent needs a known word's margin to gain one, not a missing accent's. In the

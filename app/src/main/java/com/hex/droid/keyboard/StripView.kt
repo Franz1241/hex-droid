@@ -74,13 +74,14 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
     private val state = StripState()
     private var rendered: StripState.Layout? = null
     private val menuKey = TextView(context)
+    private val menuLit by lazy {
+        android.graphics.drawable.InsetDrawable(shape(color(R.color.modifier), dp(17).toFloat()), dp(3), dp(5), dp(3), dp(5))
+    }
     // The tools in the hint's place while the strip has nothing else to show (Labs › Keyboard ›
     // Keyboard tools): emoji, clipboard or paste, settings and undo of the last autocorrection.
     private val toolsRow = LinearLayout(context)
-    private val toolEmoji = toolButton(R.drawable.ic_emoji, R.string.keyboard_emoji) { host?.openEmoji() }
     private val toolPaste = toolButton(R.drawable.ic_paste, R.string.keyboard_tool_paste) { ime?.pasteClipboard() }
     private val toolClipboard = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host?.openClipboard() }
-    private val toolSettings = toolButton(R.drawable.ic_settings, R.string.keyboard_tool_settings) { ime?.openKeyboardSettings() }
     private val toolUndo = toolButton(R.drawable.ic_undo, R.string.keyboard_tool_undo) { engine.undoAutocorrection() }
     private val toolsKey = toolButton(R.drawable.ic_back, R.string.keyboard_tools_show) { state.back(); update() }
     // At most one shortcut beside Hex. In passwords, Clipboard can also sit beside the masked Paste chip.
@@ -196,7 +197,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
         inlineArea.visibility = GONE
         idleRow.addView(inlineArea, LinearLayout.LayoutParams(0, -1, 1f))
         toolsRow.gravity = Gravity.CENTER_VERTICAL
-        listOf(toolEmoji, toolPaste, toolClipboard, toolSettings, toolUndo).forEach {
+        listOf(toolPaste, toolClipboard, toolUndo).forEach {
             toolsRow.addView(it, LinearLayout.LayoutParams(dp(40), -1))
         }
         toolsRow.visibility = GONE
@@ -238,6 +239,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
         idleRow.addView(copyRow, LinearLayout.LayoutParams(0, -1, 1f))
         menuKey.apply {
             useInter(550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            text = context.getString(R.string.keyboard_menu_more)
             setOnClickListener { host?.flushRollover(); if (choosing) host?.closeMenu() else host?.openMenu() }
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
         }
@@ -486,7 +488,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
             tools = feedback.keyboardTools, busy = busy, secure = { secure }, fresh = { ClipboardHistory.fresh(context) })
         showCopy(fresh, secure)
         val tools = KeyboardTools.tools(enabled = feedback.keyboardTools || state.dismissed,
-            busy = busy || fresh != null, secure = { secure }, emoji = { engine.emojiAvailable },
+            busy = busy || fresh != null, secure = { secure },
             canUndo = { engine.canUndoAutocorrection }, clipboard = { ime?.hasClipboard() == true },
             history = { feedback.clipboardHistory })
         // A masked Paste chip still leaves the Clipboard page directly reachable.
@@ -530,16 +532,12 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
         toolsKey.visibility = if (layout.back) VISIBLE else GONE
         slotRow.visibility = if (show) VISIBLE else GONE
         toolsRow.visibility = if (tools.isNotEmpty()) VISIBLE else GONE
-        toolEmoji.visibility = if (StripTool.Emoji in tools) VISIBLE else GONE
         toolPaste.visibility = if (StripTool.Paste in tools) VISIBLE else GONE
         toolClipboard.visibility = if (StripTool.Clipboard in tools) VISIBLE else GONE
         toolUndo.visibility = if (StripTool.Undo in tools) VISIBLE else GONE
         statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && tools.isEmpty() && fresh == null) VISIBLE else GONE
-        menuKey.text = context.getString(when {
-            choosing -> R.string.keyboard_menu_done
-            show || shared || chips || clipKey != null -> R.string.keyboard_menu_more
-            else -> R.string.keyboard_menu_open
-        })
+        // Always ⋯, never words: lit while its menu is open, when a tap closes it.
+        menuKey.background = if (choosing) menuLit else null
         menuKey.contentDescription = context.getString(if (choosing) R.string.keyboard_menu_done else R.string.keyboard_menu)
     }
     /** The copy chip shows [fresh] (or goes), and goes by itself once the copy is 2 minutes old. */
@@ -581,7 +579,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
     }
     /** The menu opened: the hint line shows its page's title and goes back a page when tapped. */
     fun menuOpened() { statusText.isClickable = true }
-    fun menuClosed() { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
+    fun menuClosed() { statusText.isClickable = false; menuKey.background = null; statusText.text = hint }
     fun title(text: String) { statusText.text = text }
 
     /** Shows [phase]'s strip; [note] says [hint] is a dictation's note. The caller has already closed the menu if
@@ -592,7 +590,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
         val wasIdle = idleRow.visibility == VISIBLE
         idle = phase == SpeechPhase.Idle
         val processing = phase == SpeechPhase.Transcribing
-        if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
+        if (!menuVisible) { statusText.isClickable = false; menuKey.background = null; statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
         spinner.visibility = if (processing) VISIBLE else GONE
         check.visibility = if (!idle && !processing) VISIBLE else GONE

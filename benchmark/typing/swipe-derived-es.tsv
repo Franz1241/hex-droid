@@ -1,0 +1,5 @@
+# Each word gets 16 independent swipes with typical noise. Include common HXTM
+# spellings and ones only the Spanish morphology rules can supply.
+clitic	cómprate pásale pásala cómprame dímelo dámelo llámame ayúdame escríbeme mándame cuéntame vámonos decirle hacerlo dándole diciéndome levántate dígaselo pásaselo préstamelo dándomelo decírselo sígueme digámosle dígannos entrégaselo tráemelo enséñame pregúntale siéntense cuídate cómprenselo
+adverb	rápidamente fácilmente últimamente obviamente felizmente efímeramente simpáticamente cortésmente líricamente ágilmente hábilmente científicamente fríamente tímidamente espontáneamente tranquilamente
+diminutive	ahorita plancito cafecito poquito amiguito pedacito momentito ratito planecito casita solecito amiguitas taquitos barquito lucecitas corazoncito piececito pajarito gatitos florecita poquitas madrecita amorcito cancioncita

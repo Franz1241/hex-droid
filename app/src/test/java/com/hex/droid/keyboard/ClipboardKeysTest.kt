@@ -18,7 +18,7 @@ class ClipboardKeysTest {
                 val busy = layout.row != StripState.Row.Toolbar
                 val fresh = JustCopied.offer(offer, history, tools, busy, { secure }) { if (recent) clip else null }
                 val buttons = KeyboardTools.tools(tools, busy = busy || fresh != null, secure = { secure },
-                    emoji = { true }, canUndo = { false }, clipboard = { hasClip }, history = { history })
+                    canUndo = { false }, clipboard = { hasClip }, history = { history })
                 val side = ClipboardKeys.key(keys, free = layout.shortcut && buttons.isEmpty(), secure = { secure },
                     history = { history }, clipboard = { hasClip })
                 val shown = buildList {

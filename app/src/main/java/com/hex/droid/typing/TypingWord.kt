@@ -101,6 +101,8 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
      * but the model's completions, next words, autocorrection, tap correction and emoji keywords are English's
      * and stay off. */
     var standIn = false
+    /** Typing › Put words I use first: your own counts, or null while it is off. */
+    var use: WordUse? = null
     /** Labs › Keyboard › Adaptive touch while it is on: taps are read on your own key centres once it has them. */
     var adaptive: AdaptiveTouch? = null
     /** Labs › Keyboard › Looser fast taps while it is on: a fast tap is read with a wider spread. Null reads every tap
@@ -148,7 +150,9 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
                 val index = model.context(previous)
                 val lean = model.lean(text)
                 val next = if (index >= 0) model.nextWords(index, suggestSwearWords, fill = false, lean = lean) else emptyList()
-                (next + stock(commonWords, lean).orEmpty()).filter {
+                // Typing › Put words I use first: what you usually type after this word, ahead of the books' pairs.
+                val usual = use?.next(previous, 2).orEmpty().filter(::knows)
+                (usual + next + stock(commonWords, lean).orEmpty()).filter {
                     it.lowercase() != previous && !model.neverSuggest.blocks(it.lowercase(), suggestSwearWords, index)
                 }
             }
@@ -298,13 +302,21 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         // likelier what you mean than a reading's runner-up ("zor" offers "Zorbex" beside the fix "or").
         val personalCompletions = decoder.personal?.completions(lookup(token)).orEmpty()
         if (token.length >= 2) personalCompletions.firstOrNull()?.let { add(yours(it)) }
+        // Typing › Put words I use first: the word you most often mean by these letters, ahead of the books' guess.
+        val usual = if (!standIn && token.length >= 2) use?.completions(lower, 2).orEmpty().filter(::knows) else emptyList()
+        usual.firstOrNull()?.let { add(if (decoder.personal?.owns(it) == true) yours(it) else shown(it)) }
         val short = if (!standIn && token.length <= 3) model.completionsAfter(lower, previous, suggestSwearWords, lean).map { shown(model.text(it)) } else emptyList()
         if (fix == null) short.firstOrNull { s -> pool.none { it.equals(s, ignoreCase = true) } }?.let(::add)
+        if (!standIn && pool.size < size && lower.length >= 3) model.spanishFor(lean)?.let { spanish ->
+            if ((lower.length >= 5 || lower.any { it in "áéíóú" }) && model.index(lower) < 0)
+                for (s in spanish.completions(lower)) add(shown(s))
+        }
         fun reading(text: String) = if (decoder.personal?.owns(text) == true) yours(text) else shown(text)
         // A reading of a token typed with no apostrophe gets no wrong truncation ("unaltro" never offers "un'altro").
         fun read() { for (r in decision().readings) if ('\'' in lower || !truncated(r.text)) add(reading(r.text)) }
         if (readings && token.length >= 3) read()
         for (s in short) add(s)
+        for (s in usual) add(if (decoder.personal?.owns(s) == true) yours(s) else shown(s))
         // Your own words before the rest of the dictionary's (iOS lists UILexicon terms with them).
         for (w in personalCompletions) add(yours(w))
         // A full pool can't take another word. In particular, skip a second full prefix scan
@@ -504,6 +516,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         personal?.index(lookup(token))?.takeIf { it >= 0 }?.let { return yours(personal.text(it)).takeIf { s -> s != token } }
         if (literalOnly || blocked(token)) return null
         val lower = lookup(token.lowercase(Locale.ROOT))
+        if (model.diminutive(lower)) return null
         val allCaps = token.length >= 2 && token.all { it.isUpperCase() }
         if (token.drop(1).any { it.isUpperCase() } && !allCaps) return null
         if (taps.any { it.held }) return if (allCaps) null else decision().replace?.let(::cased)

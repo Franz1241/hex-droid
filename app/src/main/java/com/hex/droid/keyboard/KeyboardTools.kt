@@ -3,24 +3,22 @@ package com.hex.droid.keyboard
 import com.hex.droid.typing.Suggestion
 
 /** A button the strip shows in its empty line (Labs › Keyboard › Keyboard tools), left to right. */
-internal enum class StripTool { Emoji, Paste, Clipboard, Settings, Undo }
+internal enum class StripTool { Paste, Clipboard, Undo }
 
-/** Which tools the strip shows when free. Emoji needs the letters page,
- * where the keys' own emoji key is. Clipboard history replaces Paste. Without history, Paste needs a clip.
+/** Which tools the strip shows when free. Nothing a key or the ⋯ menu already offers is among them: emoji has its
+ * key beside space and settings its tile in the menu. Clipboard history replaces Paste. Without history, Paste needs a clip.
  * Undo needs an autocorrection still to revert. The field, page and editor are asked only once the setting is on
  * and the strip is free, so off, nothing but the setting is read. */
 internal object KeyboardTools {
-    fun tools(enabled: Boolean, busy: Boolean, secure: () -> Boolean, emoji: () -> Boolean,
+    fun tools(enabled: Boolean, busy: Boolean, secure: () -> Boolean,
               canUndo: () -> Boolean, clipboard: () -> Boolean, history: () -> Boolean): List<StripTool> {
         if (!enabled || busy) return emptyList()
         val password = secure()
-        val letters = emoji()
         val kept = history()
         val paste = !kept && clipboard()
         val undo = !password && canUndo()
         return StripTool.entries.filter {
-            (it != StripTool.Emoji || letters) && (it != StripTool.Paste || paste) && (it != StripTool.Clipboard || kept) &&
-                (it != StripTool.Undo || undo)
+            (it != StripTool.Paste || paste) && (it != StripTool.Clipboard || kept) && (it != StripTool.Undo || undo)
         }
     }
 
