@@ -284,9 +284,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     spacePointer = MotionEvent.INVALID_POINTER_ID
                     roll.up(v); removeCallbacks(holdSpace); v.isPressed = false; cursorSlide = null
                     if (talkingSpace) {
-                        // As the Hex key's: the keyboard going away under the finger finishes, a cancel with it up discards.
                         talkingSpace = false
-                        if (DictationField.cancelledHoldFinishes(ime.isInputViewShown && isShown)) ime.finishSpeech() else ime.cancelSpeech()
+                        ime.cancelledHold(isShown)
                     }
                 }
             }
@@ -1013,9 +1012,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 MotionEvent.ACTION_CANCEL -> {
                     activePointer = MotionEvent.INVALID_POINTER_ID
                     if (talkingKey === k) {
-                        // As the Hex key's: the keyboard going away under the finger finishes, a cancel with it up discards.
                         talkingKey = null; v.isPressed = false
-                        if (DictationField.cancelledHoldFinishes(ime.isInputViewShown && isShown)) ime.finishSpeech() else ime.cancelSpeech()
+                        ime.cancelledHold(isShown)
                         done()
                     }
                     if (strokeKey === k) cancelSwipe()

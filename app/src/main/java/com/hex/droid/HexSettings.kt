@@ -249,6 +249,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             }
                         }
                         if (notice != null) Label(notice, muted = true, size = 14, lines = 3)
+                        if (setup.ready && phase == SpeechPhase.Idle && remember(revision) { speech.continueDictation })
+                            DictationNotificationAccess()
                         RecentDictationRows(speech, revision, settings = false)
                         if (testOnHome) PracticeCard(practice) { practice = it }
                         Card {

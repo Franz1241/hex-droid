@@ -1,5 +1,13 @@
 package com.hex.droid
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
@@ -13,6 +21,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.hex.droid.keyboard.KeyboardMicService
 import com.hex.droid.keyboard.VoiceOnly
 import com.hex.droid.speech.*
 import com.hex.droid.typing.AdaptiveTouchStore
@@ -86,6 +98,13 @@ internal fun DictationPage(speech: SpeechPreferences, typing: TypingPreferences,
             }
         }
     }
+    Card {
+        val enabled = remember(revision) { speech.continueDictation }
+        Toggle(stringResource(R.string.dictation_continue), stringResource(R.string.dictation_continue_detail), enabled) {
+            speech.continueDictation = it
+        }
+        if (enabled) DictationNotificationAccess(inSettings = true)
+    }
     Section(R.string.writing_style) {
         Entry(stringResource(R.string.settings_style), stringResource(R.string.style_summary),
             value = stringResource(style.label), action = { open(Page.Styles) })
@@ -139,6 +158,44 @@ internal fun DictationPage(speech: SpeechPreferences, typing: TypingPreferences,
         }
         VoiceIntegrations(typing, revision, open)
     }
+}
+
+/** Ask in Hex, never over the editor that opened the keyboard. Android can block just this channel. */
+@Composable
+internal fun DictationNotificationAccess(inSettings: Boolean = false) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var available by remember { mutableStateOf(KeyboardMicService.available(context)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) available = KeyboardMicService.available(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (available) return
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        available = KeyboardMicService.available(context)
+    }
+    val allow = {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !manager.areNotificationsEnabled() &&
+            !setup.getBoolean("askedNotifications", false)) {
+            setup.edit().putBoolean("askedNotifications", true).apply()
+            request.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val settings = if (manager.areNotificationsEnabled())
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, KeyboardMicService.CHANNEL)
+            else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            context.startActivity(settings.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }
+    }
+    val row = @Composable {
+        Entry(stringResource(R.string.dictation_notifications), stringResource(R.string.dictation_notifications_detail),
+            action = allow)
+    }
+    if (inSettings) { Rule(); row() } else Card { row() }
 }
 
 @Composable

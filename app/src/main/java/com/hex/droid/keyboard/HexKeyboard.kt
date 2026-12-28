@@ -42,6 +42,7 @@ import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -56,16 +57,13 @@ import com.hex.droid.speech.CLOUD_KEY_REJECTED_NOTE
 import com.hex.droid.speech.CLOUD_LIMIT_NOTE
 import com.hex.droid.speech.CLOUD_NO_CONNECTION_NOTE
 import com.hex.droid.speech.CLOUD_NO_KEY_NOTE
-import com.hex.droid.speech.ChosenSpeech
 import com.hex.droid.speech.CloudNotes
 import com.hex.droid.speech.LOW_MEMORY_NOTE
 import com.hex.droid.speech.MIC_MUTED_NOTE
 import com.hex.droid.speech.DictationFixStore
-import com.hex.droid.speech.DictationPlace
 import com.hex.droid.speech.Delivery
 import com.hex.droid.speech.RecentDictations
 import com.hex.droid.speech.RecentDictation
-import com.hex.droid.speech.MicCapture
 import com.hex.droid.speech.SpeechPhase
 import com.hex.droid.speech.SpeechOptions
 import com.hex.droid.speech.SpeechModel
@@ -137,9 +135,12 @@ class HexKeyboard : InputMethodService() {
     }
     /** Whether a new showing starts as the collapsed bar (Labs › Keyboard › Open as the voice bar). */
     private fun opensCollapsed() = VoiceOnly.opensCollapsed(feedback.voiceBarFromMenu, feedback.voiceBarFirst)
-    private lateinit var capture: MicCapture
-    /** The field dictations are spoken in, so a text only ever goes back into its own. */
-    private val field = DictationField()
+    private lateinit var dictation: KeyboardDictation
+    private val capture get() = dictation.capture
+    private val field get() = dictation.field
+    private val kept get() = dictation.kept
+    internal val dictationShown get() = inField && viewing && isInputViewShown
+    private val shownPhase get() = if (engine.secure) SpeechPhase.Idle else capture.phase
     internal val preferences by lazy { SpeechPreferences(this) }
     /** Labs › Learn from my fixes: the word pairs, their counts and when each was last made, and the
      * tracker's reports. */
@@ -345,8 +346,7 @@ class HexKeyboard : InputMethodService() {
         configureClicks()
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
-        capture = MicCapture(applicationContext, ChosenSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
-            insert = ::commitSpeech)
+        dictation = KeyboardDictation.attach(this)
         // The lab off is the keyboard it always was: never touch the system's subtype list for it.
         if (feedback.voiceOnly) VoiceOnly.setEnabled(this, true)
         collapsed = opensCollapsed()
@@ -369,7 +369,7 @@ class HexKeyboard : InputMethodService() {
         old.cancelGestures(); old.reset()
         setInputView(inputView())
         if (!isInputViewShown) return
-        engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
+        engine.configureTyping(keepWord = true); view?.status(shownPhase, idleHint())
         viewing = true; watchClipboard()
     }
 
@@ -437,19 +437,20 @@ class HexKeyboard : InputMethodService() {
         if (voiceOnly(subtype)) collapsed = false
         if (barKind(subtype) == bar?.collapsed) return
         if (view == null && bar == null) return // Nothing shown yet: onCreateInputView picks the mode.
-        // Neither mode inherits a dictation started in the other, except the keys and their collapsed bar.
-        if (!keepDictation) capture.cancel() else { view?.cancelGestures(); view?.reset() }
+        // Closing a subtype may be part of leaving the editor during an ongoing recording.
+        if (!keepDictation && !dictation.continuing) capture.cancel() else { view?.cancelGestures(); view?.reset() }
         setInputView(inputView())
         if (!isInputViewShown) return
         val voice = bar
         if (voice != null) {
-            if (voice.collapsed) { voice.status(capture.phase, barText(capture.phase)); viewing = true; watchClipboard() }
-            else beginVoice()
+            if (voice.collapsed || (dictation.continuing && !engine.secure)) {
+                voice.status(capture.phase, barText(capture.phase)); viewing = true; watchClipboard()
+            } else beginVoice()
         } else {
             // The swapped-in keyboard is shown for the first time: give it what onStartInputView would. Back from the
             // collapsed bar in the same field, a word half-typed before Voice only keeps its suggestions.
             engine.configureTyping(keepWord = keepDictation)
-            view?.status(capture.phase, idleHint())
+            view?.status(shownPhase, idleHint())
             viewing = true
             watchClipboard()
             // Only Show keyboard (or the lab going off) offers a dictation waiting from the collapsed bar; the voice
@@ -470,7 +471,7 @@ class HexKeyboard : InputMethodService() {
         old.cancelGestures(); old.reset()
         setInputView(inputView())
         if (!isInputViewShown) return
-        engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
+        engine.configureTyping(keepWord = true); view?.status(shownPhase, idleHint())
         viewing = true; watchClipboard()
     }
 
@@ -490,10 +491,13 @@ class HexKeyboard : InputMethodService() {
         fieldPackage = attribute.packageName
         fieldId = attribute.fieldId
         if (!sameEditor) nextEnglish = null
-        // Another field never receives an old result: its dictation is kept to offer. An in-place restart on the
-        // exact same editor while dictating (Compose recomposition, window resize) preserves the active dictation.
+        // Only a recording with its own notification can follow focus. A finished ticket stays pinned.
+        if (!sameEditor) {
+            viewing = false
+            dictation.leave(fieldGone = true)
+            if (kept?.offered == true) dictation.dropKept()
+        }
         field.started(attribute.packageName, sameField = sameEditor)
-        if (!sameEditor) capture.leave()
         engine.startInput(attribute, keepState = sameEditor)
         RecentDictations.passwordEditor = engine.secure
         RecentDictations.editorAllowsLearning = engine.learnsTyping && try {
@@ -507,6 +511,7 @@ class HexKeyboard : InputMethodService() {
         matchNavigationBar()
         expireClips()
         screenshots.sync()
+        window?.window.keepAwake(capture.phase)
         // A subtype or lab change may have arrived while no view existed: it shows the right one.
         if (voiceOnly()) collapsed = false
         val kind = barKind()
@@ -520,7 +525,8 @@ class HexKeyboard : InputMethodService() {
         if (bar != null) {
             // A restart after the bar asked to leave (text inserted, or Android's picker standing in for a
             // switch) keeps it idle instead of recording the same field again.
-            if (VoiceOnly.startsOnShow(restarting, left)) beginVoice()
+            if (dictation.continuing && !engine.secure) bar?.status(capture.phase, barText(capture.phase))
+            else if (VoiceOnly.startsOnShow(restarting, left)) startVoiceOnShow()
             else bar?.status(SpeechPhase.Idle, getString(R.string.voice_only_hint))
             viewing = true
             return
@@ -534,7 +540,7 @@ class HexKeyboard : InputMethodService() {
         if (typeChanged) view?.closeMenu(configure = false)
         engine.configureTyping()
         engine.keysShown()
-        view?.status(capture.phase, idleHint())
+        view?.status(shownPhase, idleHint())
         if (BuildConfig.DIAGNOSTICS) Diagnostics.keyboardShown(this, info.packageName, engine.secure) { view?.notice(it) }
         viewing = true
         watchClipboard()
@@ -638,11 +644,11 @@ class HexKeyboard : InputMethodService() {
         if (old.sized(feedback.heightShare) || capture.phase != SpeechPhase.Idle) return
         old.cancelGestures(); old.reset()
         setInputView(inputView())
-        if (isInputViewShown) { engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint()) }
+        if (isInputViewShown) { engine.configureTyping(keepWord = true); view?.status(shownPhase, idleHint()) }
     }
 
     internal fun nextIme() {
-        capture.cancel()
+        if (!dictation.continuing) capture.cancel()
         if (!switchToNextInputMethod(false)) getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
     private fun idleHint(): String = when {
@@ -687,15 +693,15 @@ class HexKeyboard : InputMethodService() {
     internal fun beginSpeech(): Boolean {
         if (engine.secure || currentInputConnection == null || !capture.canStart ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            view?.status(capture.phase, idleHint())
+            view?.status(shownPhase, idleHint())
             return false
         }
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish), field.current)
+        dictation.start(preferences.options(nextEnglish), preferences.continueDictation, isInputViewShown)
         nextEnglish = null
         return true
     }
-    internal fun toggleSpeech() = when (capture.phase) {
+    internal fun toggleSpeech() = when (shownPhase) {
         // A dictation may start while the one before still transcribes; texts go in in order.
         SpeechPhase.Idle, SpeechPhase.Transcribing -> { beginSpeech(); Unit }
         SpeechPhase.Opening, SpeechPhase.Listening -> finishSpeech()
@@ -704,6 +710,24 @@ class HexKeyboard : InputMethodService() {
         if (capture.phase == SpeechPhase.Listening || capture.phase == SpeechPhase.Opening) capture.finish()
     }
     internal fun cancelSpeech() = capture.cancelLatest()
+    internal fun cancelledHold(keyShown: Boolean) {
+        if (dictation.continuing) return // Android can cancel the touch just before hiding the window.
+        if (DictationField.cancelledHoldFinishes(isInputViewShown && keyShown)) finishSpeech() else cancelSpeech()
+    }
+
+    /** Android calls onStartInputView before showing the IME window. Start the voice subtype's
+     * service after its first draw, while that window can grant microphone access. */
+    private fun startVoiceOnShow() {
+        val voice = bar ?: return
+        if (!preferences.continueDictation || engine.secure) { beginVoice(); return }
+        left = false
+        val editor = field.current
+        voice.doOnPreDraw {
+            voice.post {
+                if (bar === voice && !left && dictationShown && field.current == editor && capture.canStart) beginVoice()
+            }
+        }
+    }
 
     /** The bar records as it appears, with [beginSpeech]'s guards: a field or microphone that can't dictate
      * says why in the bar, which keeps its ✕ to go back. */
@@ -721,13 +745,13 @@ class HexKeyboard : InputMethodService() {
         }
         if (blocked != null) { voice.status(SpeechPhase.Idle, blocked); return }
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish), field.current)
+        dictation.start(preferences.options(nextEnglish), preferences.continueDictation, isInputViewShown)
         nextEnglish = null
     }
     /** The bar's ✓: finish the dictation, or start one again after a blocked or failed start. */
     private fun tapVoice() {
         if (bar == null) return
-        when (capture.phase) {
+        when (shownPhase) {
             SpeechPhase.Idle -> beginVoice()
             SpeechPhase.Opening, SpeechPhase.Listening -> finishSpeech()
             SpeechPhase.Transcribing -> Unit
@@ -757,16 +781,20 @@ class HexKeyboard : InputMethodService() {
     }
     /** The bar is done: back to the keyboard that opened it, or Android's picker when there is none. A picker
      * is not a leave (Hex is still up), so only ✕ asks again; its note never does. */
-    private fun leaveVoiceOnly() {
+    internal fun leaveVoiceOnly() {
         // The collapsed bar is the full keyboard's own: it stays, idle, for the next dictation.
         if (left || bar == null || bar?.collapsed == true || !isInputViewShown) return
         left = true
         bar?.removeCallbacks(pendingLeave)
         if (!switchToPreviousInputMethod()) getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
-    private fun showStatus(phase: SpeechPhase, note: String?) {
-        // Hands-free dictation can outlast the display timeout; a hidden IME would cancel it.
+    internal fun showStatus(phase: SpeechPhase, note: String?) {
         window?.window.keepAwake(phase)
+        if (engine.secure) {
+            view?.status(SpeechPhase.Idle, idleHint())
+            bar?.status(SpeechPhase.Idle, getString(R.string.keyboard_hint_password))
+            return
+        }
         val voice = bar
         val spoken = speechNote(note, showing = isInputViewShown && (if (voice != null) voice.collapsed || !left else view != null))
         if (voice != null) {
@@ -792,43 +820,18 @@ class HexKeyboard : InputMethodService() {
             else -> R.string.voice_bar_hint
         }
     })
-    private fun showLevel(level: Float) {
+    internal fun showLevel(level: Float) {
+        if (engine.secure || !viewing) return
         bar?.setLevel(level); view?.setLevel(level)
     }
-    /** Save the text actually committed, including cursor-specific case, spacing and smart quotes. */
-    private fun commitSpeech(text: String, heard: String, options: SpeechOptions, spokenIn: Int, history: Long?) {
-        val inserted = if (field.takes(spokenIn, currentInputConnection != null, engine.secure))
-            insertSpoken(text, heard, options) else null
-        val id = RecentDictations.remember(this, history, inserted ?: text, options,
-            if (inserted == null) Delivery.MissingField else Delivery.Inserted)
-        if (inserted == null) keep(text, heard, options, field.appOf(spokenIn), id)
-        leaveVoiceOnly()
-    }
-    private fun insertSpoken(text: String, heard: String, options: SpeechOptions) =
+    internal fun insertSpoken(text: String, heard: String, options: SpeechOptions) =
         engine.insertDictation(text, if (options.translate) "en" else options.spoken.code,
             heard, options.learnFixes && preferences.learnFixes && !options.translate)
 
-    /** The separate in-memory offer lasts [KEPT_MS] whether or not Recent dictations is enabled.
-     * The strip offers it once, in a field of the same app that isn't a password one; it goes when inserted,
-     * dismissed, when that showing ends, or after [KEPT_MS]. Several join in the order they were spoken. */
-    private class Kept(val text: String, val heard: String, val options: SpeechOptions, val app: String, val ids: List<String>) {
-        var offered = false
-    }
-    private var kept: Kept? = null
     private val main = Handler(Looper.getMainLooper())
-    private val forgetKept = Runnable { dropKept() }
-    private fun keep(text: String, heard: String, options: SpeechOptions, app: String?, id: String?) {
-        if (app == null) return
-        val earlier = kept?.takeIf { it.app == app && !it.offered }
-        kept = Kept(earlier?.let { it.text + " " + text } ?: text, earlier?.let { it.heard + " " + heard } ?: heard,
-            options, app, earlier?.ids.orEmpty() + listOfNotNull(id))
-        main.removeCallbacks(forgetKept)
-        main.postDelayed(forgetKept, KEPT_MS)
-        offerKept()
-    }
-    private fun offerable(waiting: Kept) = !waiting.offered && isInputViewShown && currentInputConnection != null &&
+    private fun offerable(waiting: KeyboardDictation.Kept) = !waiting.offered && isInputViewShown && currentInputConnection != null &&
         DictationField.offersKept(waiting.app, currentInputEditorInfo?.packageName, engine.secure)
-    private fun offerKept() {
+    internal fun offerKept() {
         val waiting = kept ?: return
         if (!offerable(waiting)) return
         // The collapsed bar has no strip: its line says a dictation waits, and Show keyboard offers it there.
@@ -837,35 +840,30 @@ class HexKeyboard : InputMethodService() {
         val strip = view ?: return
         waiting.offered = true
         strip.notice(StripNotice(getString(R.string.keyboard_kept), getString(R.string.keyboard_kept_discard),
-            tap = { insertKept(waiting) }, dismiss = { dropKept() }))
+            tap = { insertKept(waiting) }, dismiss = { dictation.dropKept() }))
     }
-    private fun insertKept(waiting: Kept) {
+    private fun insertKept(waiting: KeyboardDictation.Kept) {
         if (kept !== waiting) return
-        dropKept()
+        dictation.dropKept()
         if (currentInputConnection != null && DictationField.offersKept(waiting.app, currentInputEditorInfo?.packageName, engine.secure) &&
             insertSpoken(waiting.text, waiting.heard, waiting.options) != null)
             RecentDictations.delivered(this, waiting.ids, Delivery.Inserted)
     }
-    private fun dropKept() {
-        val had = kept != null
-        kept = null; main.removeCallbacks(forgetKept)
-        // The collapsed bar's "dictation waiting" line goes with it.
+    internal fun keptDropped(offered: Boolean) {
+        if (offered) view?.notice(null)
         val voice = bar
-        if (had && voice?.collapsed == true && capture.phase == SpeechPhase.Idle) voice.status(SpeechPhase.Idle, barText(SpeechPhase.Idle))
+        if (voice?.collapsed == true && capture.phase == SpeechPhase.Idle) voice.status(SpeechPhase.Idle, barText(SpeechPhase.Idle))
     }
-    /** The keyboard goes away. Hidden with its field still there (an app hiding it, Back), a recording stops as with ✓
-     * and its text still goes into that field; with the field gone ([fieldGone]), it stops the same way and its text is
-     * kept to offer, never typed into another field. Either way the microphone closes now. A kept dictation the strip
-     * already offered goes with this showing. */
+    /** Retire editor state on every hide, independently of whether the microphone can continue. */
     private fun leaveEditor(fieldGone: Boolean) {
-        if (fieldGone) capture.leave() else finishSpeech()
+        dictation.leave(fieldGone)
         bar?.removeCallbacks(pendingLeave)
         viewing = false; watchClipboard()
         taken.clear()
         // The chord's Space may lift elsewhere: a later plain Space must neither be swallowed nor finish a dictation.
         shortcutDown = false; shortcutHolds = false
         clearInline(); view?.reset(); view?.cancelGestures(); engine.leave(); nextEnglish = null
-        if (kept?.offered == true) { dropKept(); view?.notice(null) }
+        if (kept?.offered == true) dictation.dropKept()
     }
     // Labs › Keyboard › Emoji search: Back while it is open leaves the search and the panel for the letters, typing into
     // the field again, instead of hiding the keyboard. Android 13 and later deliver Back to the keyboard's window as a
@@ -891,7 +889,7 @@ class HexKeyboard : InputMethodService() {
                 HardwareKeyboard.Action.Dictate -> {
                     if (event.repeatCount == 0) {
                         shortcutDown = true
-                        shortcutHolds = when (capture.phase) {
+                        shortcutHolds = when (shownPhase) {
                             SpeechPhase.Idle, SpeechPhase.Transcribing -> beginSpeech() && feedback.hardwareShortcutHold
                             SpeechPhase.Opening, SpeechPhase.Listening -> { finishSpeech(); false }
                         }
@@ -969,7 +967,7 @@ class HexKeyboard : InputMethodService() {
     override fun onDestroy() {
         RecentDictations.passwordEditor = false
         RecentDictations.editorAllowsLearning = true
-        dropKept()
+        dictation.detach(this)
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
         keyClicks.release()
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
@@ -978,14 +976,12 @@ class HexKeyboard : InputMethodService() {
         screenshots.stop()
         ClipboardHistory.changed = null; expiry.removeCallbacks(expire); awaitExpiry(false)
         bar?.removeCallbacks(pendingLeave)
-        view?.cancelGestures(); view = null; bar = null; engine.surface = null; capture.close(); super.onDestroy()
+        view?.cancelGestures(); view = null; bar = null; engine.surface = null; super.onDestroy()
     }
 
     private companion object {
         /** A failed voice-only dictation's note stays this long before the keyboard comes back. */
         const val VOICE_NOTE_MS = 1_200L
-        /** How long a dictation whose field went away waits, in memory only, to be offered. */
-        const val KEPT_MS = 120_000L
         /** Labs › Keyboard › Learn new words' line gives the strip back after this long. */
         const val LEARNED_NOTICE_MS = 4_000L
         /** How long the strip says to hold the field and tap Paste, for an image its editor doesn't take. */

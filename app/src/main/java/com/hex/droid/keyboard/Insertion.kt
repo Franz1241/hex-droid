@@ -32,12 +32,9 @@ private fun widePunctuation(c: Char): Boolean = when (c.code) {
     else -> false
 }
 
-/** The field a dictation's text may go into. Every start Hex gets is a new number, a restart included: a browser, a
- * WebView or a Compose screen moves between its inputs by restarting the same view, with the same package, field ID and
- * often the same EditorInfo, so a restart can't be told from another field. The field finishing retires its number.
- * A dictation keeps the number it was spoken in, and its text goes in only while that number is current, the editor is
- * connected and the field isn't a password one, whether or not the keyboard shows: an app hiding the keyboard keeps its
- * field (no start comes), so the text lands where it was spoken, and never in another field or app. */
+/** Each field has a number. Only a matching in-place restart keeps it. A finished dictation can be
+ * inserted automatically only while its destination number is still live, connected and non-password.
+ * [KeyboardRecording] selects that number before transcription starts. */
 internal class DictationField {
     var current = 0
         private set

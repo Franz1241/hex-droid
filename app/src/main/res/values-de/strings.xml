@@ -12,7 +12,7 @@
     <string name="setup_on_device" formatted="false">100% auf dem Gerät</string>
     <string name="setup_welcome_title">Sprechen statt tippen,\nin jeder App.</string>
     <string name="setup_microphone">Mikrofon</string>
-    <string name="setup_microphone_note">Nur solange du die Hex-Taste hältst</string>
+    <string name="setup_microphone_note">Nur beim Diktieren</string>
     <string name="setup_microphone_blocked">In den Einstellungen: Berechtigungen › Mikrofon</string>
     <string name="setup_keyboard">Hex-Tastatur</string>
     <string name="setup_keyboard_chosen">Aktuelle Tastatur</string>
@@ -64,6 +64,15 @@
     <string name="npu_memory">Hex hat den Prozessor verwendet, weil zu wenig freier Speicher für die NPU vorhanden war.</string>
     <string name="npu_busy">Hex hat den Prozessor verwendet, weil noch eine andere NPU-Sitzung aktiv war.</string>
     <string name="npu_failed">Der NPU-Prozess wurde beendet oder ist fehlgeschlagen. Hex hat auf den Prozessor umgeschaltet.</string>
+    <string name="dictation_continue">Bei geschlossener Tastatur weiterdiktieren</string>
+    <string name="dictation_continue_detail">Wechsle beim Sprechen die App. Beende das Diktat im gewünschten Textfeld oder über die Benachrichtigung. Die Aufnahme endet nach einer Minute.</string>
+    <string name="dictation_notifications">Benachrichtigungen für Diktate erlauben</string>
+    <string name="dictation_notifications_detail">Ohne „Beenden“ und „Verwerfen“ in der Benachrichtigung endet die Aufnahme beim Schließen der Tastatur.</string>
+    <string name="dictation_channel">Tastaturdiktat</string>
+    <string name="dictation_recording">Hex nimmt dein Diktat auf</string>
+    <string name="dictation_finish">Beenden</string>
+    <string name="dictation_discard">Verwerfen</string>
+    <string name="dictation_continue_unavailable">Diktieren im Hintergrund nicht verfügbar. Lass die Tastatur geöffnet.</string>
     <string name="dictation_npu">NPU des Telefons verwenden</string>
     <string name="npu_off">Die NPU ist ausgeschaltet. Hex verwendet den Prozessor.</string>
     <string name="dictation_npu_detail">Hex verwendet für dieses Modell automatisch die NPU, wenn sie verfügbar ist. Andernfalls verwendet Hex den Prozessor.</string>

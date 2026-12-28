@@ -185,6 +185,9 @@ internal fun cleanupAvailable(style: Style, languages: List<DictationLanguage>) 
 
 internal class SpeechPreferences(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
+    var continueDictation: Boolean
+        get() = prefs.getBoolean("continueDictation", true)
+        set(value) { prefs.edit().putBoolean("continueDictation", value).apply() }
     var keepDictations: Boolean
         get() = prefs.getBoolean("keepDictations", true)
         set(value) {

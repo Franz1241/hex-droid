@@ -27,6 +27,23 @@ class SilencedTest {
         assertFalse(feed(watch, 100) { if (it % 7 == 0) 3 else -2 })
     }
 
+    @Test fun carriedRecordingDetectsPolicySilenceEvenAfterSpeech() {
+        val watch = Silenced()
+        assertFalse(feed(watch, 10) { 1500 })
+        val zeros = ShortArray(block)
+        repeat(24) { assertFalse(watch.block(zeros, 0, block, continued = true)) }
+        assertTrue(watch.block(zeros, 0, block, continued = true))
+    }
+
+    @Test fun quietAudioRestartsTheCarriedRecordingsMuteTimer() {
+        val watch = Silenced()
+        val zeros = ShortArray(block)
+        repeat(3) {
+            repeat(24) { assertFalse(watch.block(zeros, 0, block, continued = true)) }
+            assertFalse(watch.block(shortArrayOf(0, 1), 0, 2, continued = true))
+        }
+    }
+
     @Test fun zerosAfterLiveAudioAreSilenceNotMuting() {
         val watch = Silenced()
         assertFalse(feed(watch, 2) { if (it == 5) 1 else 0 })

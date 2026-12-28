@@ -7,8 +7,8 @@ import kotlin.math.roundToInt
  * the field when one is tapped; Hex only lays them out, so it never reads a login, a code or a card.
  * Kept pure so the decisions can be tested without a view or the framework. */
 internal object InlineAutofill {
-    /** The most suggestions asked for: one scrolling line of small chips. */
-    const val MAX = 6
+    /** The most suggestions asked for: one scrolling line of small chips, enough for every login a site has. */
+    const val MAX = 20
     /** A chip's height and width range in dp: the strip's words are 30 dp tall and at least 56 dp
      * wide to tap, and a login's title and subtitle need no more than 240. */
     const val CHIP = 30f

@@ -265,9 +265,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(CLIPBOARD_KEYS, false)
         set(value) { prefs.edit().putBoolean(CLIPBOARD_KEYS, value).apply() }
     /** Password manager suggestions: Android's inline autofill suggestions in the
-     * strip, off by default. Hex shows the service's own chips and never reads them. */
+     * strip, on by default. Hex shows the service's own chips and never reads them. */
     var passwordManagerSuggestions: Boolean
-        get() = prefs.getBoolean(PASSWORD_MANAGER_SUGGESTIONS, false)
+        get() = prefs.getBoolean(PASSWORD_MANAGER_SUGGESTIONS, true)
         set(value) { prefs.edit().putBoolean(PASSWORD_MANAGER_SUGGESTIONS, value).apply() }
     /** Hex key on the left: the strip's Hex key, ✕ and the recording bar at its left end instead
      * of its right, for the other hand (#2800). Off by default. */

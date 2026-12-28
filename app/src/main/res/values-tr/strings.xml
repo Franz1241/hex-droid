@@ -7,7 +7,7 @@
     <string name="setup_on_device" formatted="false">%100 cihazda</string>
     <string name="setup_welcome_title">Her uygulamada\nyazmak yerine konuşun.</string>
     <string name="setup_microphone">Mikrofon</string>
-    <string name="setup_microphone_note">Yalnızca Hex tuşunu basılı tuttuğunuzda</string>
+    <string name="setup_microphone_note">Yalnızca dikte sırasında</string>
     <string name="setup_microphone_blocked">Ayarlar\'da: İzinler › Mikrofon</string>
     <string name="setup_keyboard">Hex klavyesi</string>
     <string name="setup_keyboard_chosen">Geçerli klavye</string>
@@ -58,6 +58,15 @@
     <string name="npu_memory">NPU için yeterli boş bellek olmadığından Hex işlemciyi kullandı.</string>
     <string name="npu_busy">Başka bir NPU oturumu hâlâ açık olduğundan Hex işlemciyi kullandı.</string>
     <string name="npu_failed">NPU işlemi durdu veya başarısız oldu. Hex işlemciye geçti.</string>
+    <string name="dictation_continue">Klavye kapandığında dikteye devam et</string>
+    <string name="dictation_continue_detail">Konuşurken uygulama değiştirebilirsiniz. Dikteyi metnin yazılmasını istediğiniz alanda veya bildirimden bitirin. Kayıt bir dakika sonra durur.</string>
+    <string name="dictation_notifications">Dikte bildirimlerine izin ver</string>
+    <string name="dictation_notifications_detail">Bildirimde Bitir ve Sil düğmeleri yoksa klavye kapandığında kayıt durur.</string>
+    <string name="dictation_channel">Klavyeden dikte</string>
+    <string name="dictation_recording">Hex dikteyi kaydediyor</string>
+    <string name="dictation_finish">Bitir</string>
+    <string name="dictation_discard">Sil</string>
+    <string name="dictation_continue_unavailable">Arka planda dikte kullanılamıyor. Klavyeyi açık tutun.</string>
     <string name="dictation_npu">Telefonun NPU’sunu kullan</string>
     <string name="npu_off">NPU kapalı. Hex işlemciyi kullanır.</string>
     <string name="dictation_npu_detail">Hex bu model için mümkün olduğunda otomatik olarak NPU’yu, aksi takdirde işlemciyi kullanır.</string>

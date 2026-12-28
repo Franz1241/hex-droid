@@ -34,6 +34,10 @@ internal fun speechRecorder(audio: Context?, rate: Int): AudioRecord {
 
 internal enum class SpeechPhase { Idle, Opening, Listening, Transcribing }
 
+/** The keyboard freezes this at Finish or the automatic stop, before queued transcription. A null field
+ * means offer the result in [app] only. Other dictation surfaces have no editor destination. */
+internal data class DictationTarget(val field: Int?, val app: String?, val history: Boolean = true)
+
 private const val LOG_TAG = "HexSpeech"
 
 /** Audio Whisper hears before the first voiced 40 ms block and after the last. A word's soft edges (an
@@ -92,13 +96,14 @@ internal const val SILENCED_MS = 1000
 internal const val MIC_MUTED_NOTE = "The phone muted the microphone"
 
 /** Whether a recording has so far read only exact zeros for [SILENCED_MS], fed its samples in order (leaving out the
- * head Labs › Dictation sounds zeroes itself). Once one sample isn't 0 it never is. */
+ * head Labs › Dictation sounds zeroes itself). Normally only checked at the start. A keyboard recording
+ * carried out of its editor can also lose microphone access after live audio. */
 internal class Silenced(private val rate: Int = 16_000) {
     private var zeros = 0
     private var live = false
-    fun block(pcm: ShortArray, from: Int, to: Int): Boolean {
-        if (live) return false
-        for (i in from until to) if (pcm[i].toInt() != 0) { live = true; return false }
+    fun block(pcm: ShortArray, from: Int, to: Int, continued: Boolean = false): Boolean {
+        if (live && !continued) return false
+        for (i in from until to) if (pcm[i].toInt() != 0) { live = true; zeros = 0; return false }
         zeros += to - from
         return zeros >= rate * SILENCED_MS / 1000
     }
@@ -153,12 +158,19 @@ internal class MicCapture(
     private val place: DictationPlace,
     private val update: (SpeechPhase, String?) -> Unit,
     private val meter: (Float) -> Unit,
-    /** Final text, raw speech, resolved options, original field and permission to keep the final text. */
-    private val insert: (String, String, SpeechOptions, Int, Long?) -> Unit,
+    /** Final text, raw speech, resolved options, destination and permission to keep the final text. */
+    private val insert: (String, String, SpeechOptions, DictationTarget?, Long?) -> Unit,
     /** Speech began in a recording started with a [SpeechEnd] (Labs › Dictation › Speech recognizer for apps). */
     private val speaking: () -> Unit = {},
 ) {
-    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?, val history: Long?) {
+    private class Ticket(val options: SpeechOptions, private val target: (() -> DictationTarget)?, val end: SpeechEnd?,
+                         val audio: Context?, val history: Long?) {
+        // Read only on the main thread. Finish pins the field immediately, even while AudioRecord drains.
+        var destination: DictationTarget? = null
+            private set
+        fun freezeTarget() { if (destination == null) destination = target?.invoke() }
+        @Volatile var continued = false
+        var muted = false
         val job = jobs.incrementAndGet()
         @Volatile var finish = false
         @Volatile var cancelled = false
@@ -205,13 +217,13 @@ internal class MicCapture(
     /** Whether a new dictation can start: nothing holds the microphone. */
     val canStart get() = active == null
 
-    /** [field]: the keyboard's number for the field it is spoken in, handed back with the text. [end]: the recording
-     * also stops by itself once the speech ends (null: only ✓ or the 1-minute stop end it). [audio]: the context the
-     * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
-    fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null,
-              privateRequest: Boolean = false) {
+    /** [target] resolves the keyboard destination when recording ends. [released] runs on the main thread
+     * after microphone cleanup, including cancellation and failed opens, with whether the phone muted it.
+     * [end] also stops at the end of speech. [audio] attributes microphone use to the app that asked. */
+    fun start(options: SpeechOptions, target: (() -> DictationTarget)? = null, end: SpeechEnd? = null, audio: Context? = null,
+              privateRequest: Boolean = false, released: ((muted: Boolean) -> Unit)? = null) {
         if (active != null) return
-        val ticket = Ticket(options, field, end, audio, RecentDictations.permit(context, privateRequest))
+        val ticket = Ticket(options, target, end, audio, RecentDictations.permit(context, privateRequest))
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
         publish(SpeechPhase.Opening)
@@ -228,6 +240,8 @@ internal class MicCapture(
                 complete(ticket, "Allow the microphone in Hex", failed = true)
             } catch (_: Exception) {
                 complete(ticket, "Microphone unavailable. Try again.", failed = true)
+            } finally {
+                if (released != null) main.post { released(ticket.muted && !ticket.cancelled) }
             }
         }
     }
@@ -237,6 +251,7 @@ internal class MicCapture(
     fun finish() {
         val ticket = active ?: return
         if (ticket.tickAt == 0L) ticket.tickAt = System.nanoTime()
+        ticket.freezeTarget()
         ticket.finish = true
         publish(SpeechPhase.Transcribing)
     }
@@ -254,11 +269,14 @@ internal class MicCapture(
         } else cancel(sound = true)
     }
 
-    /** The keyboard's field went away: a recording stops as with ✓ and is still transcribed, and nothing of it is shown
-     * in the next field; [insert] gets each text with its old field number, so the keyboard keeps it rather than type it. */
-    fun leave() {
-        queue.forEach { it.left = true }
-        active?.let { it.left = true; finish() }
+    /** A new field suppresses notes for earlier tickets. Only a live recording can follow the keyboard.
+     * A ticket draining after ✓ already belongs to its chosen field. */
+    fun leave(fieldGone: Boolean, keepRecording: Boolean) {
+        if (fieldGone) queue.forEach { it.left = true }
+        val ticket = active ?: return
+        if (!ticket.finish && keepRecording) { ticket.continued = true; return }
+        if (fieldGone) ticket.left = true
+        if (!ticket.finish) finish()
     }
 
     /** Nothing recording or transcribing goes in: Next keyboard, Home or the Quick Settings sheet closing. A decode in progress stops too, or the next dictation's load and decode would wait for it. */
@@ -279,6 +297,7 @@ internal class MicCapture(
     fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow() }
 
     private fun current() = when {
+        active?.finish == true -> SpeechPhase.Transcribing
         active != null -> phase.takeIf { it == SpeechPhase.Opening || it == SpeechPhase.Listening } ?: SpeechPhase.Listening
         queue.isNotEmpty() -> SpeechPhase.Transcribing
         else -> SpeechPhase.Idle
@@ -301,7 +320,7 @@ internal class MicCapture(
         while (queue.firstOrNull()?.done == true) {
             val next = queue.removeFirst()
             if (!next.left) shown = next.note ?: shown
-            next.text?.let { insert(it, next.heard ?: it, next.written ?: next.options, next.field, next.history) }
+            next.text?.let { insert(it, next.heard ?: it, next.written ?: next.options, next.destination, next.history) }
             sound(next)
             next.spent?.let {
                 val times = durations(next, it, if (next.text != null) System.nanoTime() else 0L)
@@ -348,6 +367,7 @@ internal class MicCapture(
     private fun transcribe(ticket: Ticket, pcm: ShortArray, count: Int, note: String?) = main.post {
         if (active === ticket) active = null
         if (ticket.cancelled) { publish(current()); return@post }
+        ticket.freezeTarget() // Automatic stop, including the one-minute limit.
         queue.addLast(ticket)
         publish(current())
         transcriber.execute {
@@ -459,7 +479,7 @@ internal class MicCapture(
                 val muted = startMuteSamples(ticket.startPending, ticket.muteEndsAt, recordingStarted, rate)
                 if (count < muted) pcm.fill(0, count, minOf(count + n, muted))
                 val heardFrom = maxOf(count, muted)
-                if (heardFrom < count + n && silence.block(pcm, heardFrom, count + n)) silenced = true
+                if (heardFrom < count + n && silence.block(pcm, heardFrom, count + n, ticket.continued)) silenced = true
                 var energy = 0.0
                 for (i in count until count + n) energy += pcm[i].toDouble() * pcm[i]
                 val rms = sqrt(energy / n) / 32768.0
@@ -502,8 +522,9 @@ internal class MicCapture(
         // Only with "setprop log.tag.HexSpeech DEBUG": how much audio arrived, never the audio or its words.
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "captured $count samples, $voiced voiced, kept ${span.first}..${span.last + 1}")
         if (ticket.cancelled) return
-        // A muted capture stops at once with its own note, rather than listening on and reading as a quiet room.
-        if (silenced) {
+        // Preserve valid speech from before a carried recording was silenced.
+        ticket.muted = silenced
+        if (silenced && (!ticket.continued || voiced < rate / 10 || count < rate / 4)) {
             complete(ticket, MIC_MUTED_NOTE, failed = true)
             return
         }
@@ -517,6 +538,10 @@ internal class MicCapture(
         val padded = maxOf(kept, rate + rate / 10)
         val trimmed = ShortArray(padded)
         pcm.copyInto(trimmed, 0, span.first, span.last + 1)
-        transcribe(ticket, trimmed, padded, if (count == pcm.size) "Stopped at 1 minute" else null)
+        transcribe(ticket, trimmed, padded, when {
+            silenced -> MIC_MUTED_NOTE
+            count == pcm.size -> "Stopped at 1 minute"
+            else -> null
+        })
     }
 }

@@ -7,7 +7,7 @@
     <string name="setup_on_device" formatted="false">100% 设备端处理</string>
     <string name="setup_welcome_title">在任何应用中，\n用说话代替打字。</string>
     <string name="setup_microphone">麦克风</string>
-    <string name="setup_microphone_note">只在你按住 Hex 键时使用</string>
+    <string name="setup_microphone_note">仅在听写时使用</string>
     <string name="setup_microphone_blocked">在“设置”中：权限 › 麦克风</string>
     <string name="setup_keyboard">Hex 键盘</string>
     <string name="setup_keyboard_chosen">当前键盘</string>
@@ -58,6 +58,15 @@
     <string name="npu_memory">可用内存不足以使用 NPU，Hex 已使用处理器。</string>
     <string name="npu_busy">另一个 NPU 会话仍在运行，Hex 已使用处理器。</string>
     <string name="npu_failed">NPU 进程已停止或出现故障。Hex 已切换到处理器。</string>
+    <string name="dictation_continue">键盘关闭后继续听写</string>
+    <string name="dictation_continue_detail">说话时可以切换应用。在要插入文字的输入框中结束听写，也可以通过通知结束。录音将在一分钟后停止。</string>
+    <string name="dictation_notifications">允许听写通知</string>
+    <string name="dictation_notifications_detail">如果通知中没有“完成”和“丢弃”按钮，关闭键盘时录音就会停止。</string>
+    <string name="dictation_channel">键盘听写</string>
+    <string name="dictation_recording">Hex 正在听写</string>
+    <string name="dictation_finish">完成</string>
+    <string name="dictation_discard">丢弃</string>
+    <string name="dictation_continue_unavailable">无法在后台听写。请保持键盘打开。</string>
     <string name="dictation_npu">使用手机的 NPU</string>
     <string name="npu_off">NPU 已关闭。Hex 使用处理器。</string>
     <string name="dictation_npu_detail">如果 NPU 可用，Hex 会自动将其用于此模型。否则，Hex 会使用处理器。</string>

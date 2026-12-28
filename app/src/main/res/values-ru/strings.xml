@@ -9,7 +9,7 @@
     <string name="setup_on_device" formatted="false">100% на устройстве</string>
     <string name="setup_welcome_title">Говорите вместо того, чтобы печатать,\nв любом приложении.</string>
     <string name="setup_microphone">Микрофон</string>
-    <string name="setup_microphone_note">Только пока вы удерживаете клавишу Hex</string>
+    <string name="setup_microphone_note">Только во время диктовки</string>
     <string name="setup_microphone_blocked">В настройках: Разрешения › Микрофон</string>
     <string name="setup_keyboard">Клавиатура Hex</string>
     <string name="setup_keyboard_chosen">Текущая клавиатура</string>
@@ -60,6 +60,15 @@
     <string name="npu_memory">Hex использовал процессор, так как для NPU не хватало свободной памяти.</string>
     <string name="npu_busy">Hex использовал процессор, так как другой сеанс NPU ещё не завершился.</string>
     <string name="npu_failed">Процесс NPU завершился или дал сбой. Hex перешёл на процессор.</string>
+    <string name="dictation_continue">Продолжать диктовку при закрытии клавиатуры</string>
+    <string name="dictation_continue_detail">Переключайтесь между приложениями, пока говорите. Завершите диктовку в нужном поле или через уведомление. Запись остановится через минуту.</string>
+    <string name="dictation_notifications">Разрешить уведомления о диктовке</string>
+    <string name="dictation_notifications_detail">Без кнопок «Завершить» и «Отменить» в уведомлении запись остановится при закрытии клавиатуры.</string>
+    <string name="dictation_channel">Диктовка с клавиатуры</string>
+    <string name="dictation_recording">Hex записывает диктовку</string>
+    <string name="dictation_finish">Завершить</string>
+    <string name="dictation_discard">Отменить</string>
+    <string name="dictation_continue_unavailable">Фоновая диктовка недоступна. Не закрывайте клавиатуру.</string>
     <string name="dictation_npu">Использовать нейропроцессор (NPU)</string>
     <string name="npu_off">NPU отключён. Hex использует основной процессор.</string>
     <string name="dictation_npu_detail">Если NPU доступен, Hex автоматически использует его для этой модели. В остальных случаях используется основной процессор.</string>

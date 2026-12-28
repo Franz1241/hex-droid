@@ -351,8 +351,7 @@ internal class StripView(context: Context, private val engine: KeyboardEngine, p
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(hold)
-                // A cancelled hold that discards plays Labs › Dictation sounds' cancel sound, as ✕ does: it is a discard.
-                if (held) { if (DictationField.cancelledHoldFinishes(ime?.isInputViewShown == true && isShown)) ime?.finishSpeech() else ime?.cancelSpeech() }
+                if (held) ime?.cancelledHold(isShown)
                 held = false; tracking = false; v.isPressed = false
             }
         }
